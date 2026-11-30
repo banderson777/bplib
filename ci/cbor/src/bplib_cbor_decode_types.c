@@ -159,6 +159,37 @@ BPLib_Status_t BPLib_QCBOR_UInt64ParserImpl(QCBORDecodeContext* ctx, uint64_t* p
     return BPLIB_SUCCESS;
 }
 
+/** Normalize the explicit allocator form to the packed RFC 9758 node number. */
+static BPLib_Status_t ParseIpnSsp(QCBORDecodeContext *ctx, BPLib_EID_t *parsed)
+{
+    QCBORItem array;
+    BPLib_Status_t status = BPLib_QCBOR_EnterDefiniteArray(ctx, &array);
+    if (status != BPLIB_SUCCESS)
+        return BPLIB_CBOR_DEC_TYPES_EID_SCHEME_NOT_IMPL_ERR;
+
+    /* Let the normal field and array-exit checks diagnose short or extra fields. */
+    const bool explicit_allocator = array.val.uCount == 3;
+    uint64_t allocator = 0;
+    uint64_t node;
+    if (explicit_allocator &&
+        (BPLib_QCBOR_UInt64ParserImpl(ctx, &allocator) != BPLIB_SUCCESS || allocator > UINT32_MAX))
+        return BPLIB_CBOR_DEC_TYPES_EID_IPN_NODE_DEC_ERR;
+    if (BPLib_QCBOR_UInt64ParserImpl(ctx, &node) != BPLIB_SUCCESS ||
+        (explicit_allocator && node > UINT32_MAX))
+        return BPLIB_CBOR_DEC_TYPES_EID_IPN_NODE_DEC_ERR;
+    if (BPLib_QCBOR_UInt64ParserImpl(ctx, &parsed->Service) != BPLIB_SUCCESS)
+        return BPLIB_CBOR_DEC_TYPES_EID_IPN_SERV_DEC_ERR;
+    if (BPLib_QCBOR_ExitArray(ctx) != BPLIB_SUCCESS)
+        return BPLIB_CBOR_DEC_TYPES_EID_EXIT_SSP_ARRAY_ERR;
+    if (array.val.uCount != 2 && array.val.uCount != 3)
+        return BPLIB_CBOR_DEC_TYPES_EID_EXIT_SSP_ARRAY_ERR;
+
+    parsed->IpnSspFormat = BPLIB_EID_IPN_SSP_FORMAT_TWO_DIGIT;
+    parsed->Allocator = 0;
+    parsed->Node = (allocator << 32) | node;
+    return BPLIB_SUCCESS;
+}
+
 BPLib_Status_t BPLib_QCBOR_EidDtnNoneParserImpl(QCBORDecodeContext* ctx, BPLib_EID_t* parsed)
 {
     BPLib_Status_t Status;
@@ -186,36 +217,10 @@ BPLib_Status_t BPLib_QCBOR_EidDtnNoneParserImpl(QCBORDecodeContext* ctx, BPLib_E
     {
         return BPLIB_CBOR_DEC_TYPES_EID_SCHEME_NOT_IMPL_ERR;
     }
-    /* Jam these extra fields, while we only support IPN two-digit EIDs */
-    parsed->IpnSspFormat = BPLIB_EID_IPN_SSP_FORMAT_TWO_DIGIT;
-    parsed->Allocator = 0;
-
-    /* Enter SSP Array */
-    Status = BPLib_QCBOR_EnterDefiniteArray(ctx, &ArrayItem);
+    Status = ParseIpnSsp(ctx, parsed);
     if (Status != BPLIB_SUCCESS)
     {
-        return BPLIB_CBOR_DEC_TYPES_EID_SCHEME_NOT_IMPL_ERR;
-    }
-
-    /* Node Number */
-    Status = BPLib_QCBOR_UInt64ParserImpl(ctx, &parsed->Node);
-    if (Status != BPLIB_SUCCESS)
-    {
-        return BPLIB_CBOR_DEC_TYPES_EID_IPN_NODE_DEC_ERR;
-    }
-
-    /* Node Service */
-    Status = BPLib_QCBOR_UInt64ParserImpl(ctx, &parsed->Service);
-    if (Status != BPLIB_SUCCESS)
-    {
-        return BPLIB_CBOR_DEC_TYPES_EID_IPN_SERV_DEC_ERR;
-    }
-
-    /* Exit SSP Array */
-    Status = BPLib_QCBOR_ExitArray(ctx);
-    if (Status != BPLIB_SUCCESS)
-    {
-        return BPLIB_CBOR_DEC_TYPES_EID_EXIT_SSP_ARRAY_ERR;
+        return Status;
     }
 
     /* Exit EID Array */
@@ -254,36 +259,10 @@ BPLib_Status_t BPLib_QCBOR_ReportToEidParserImpl(QCBORDecodeContext* ctx, BPLib_
     }
     if (parsed->Scheme == BPLIB_EID_SCHEME_IPN)
     {
-        /* Jam these extra fields, while we only support IPN two-digit EIDs */
-        parsed->IpnSspFormat = BPLIB_EID_IPN_SSP_FORMAT_TWO_DIGIT;
-        parsed->Allocator = 0;
-
-        /* Enter SSP Array */
-        Status = BPLib_QCBOR_EnterDefiniteArray(ctx, &ArrayItem);
+        Status = ParseIpnSsp(ctx, parsed);
         if (Status != BPLIB_SUCCESS)
         {
-            return BPLIB_CBOR_DEC_TYPES_EID_SCHEME_NOT_IMPL_ERR;
-        }
-
-        /* Node Number */
-        Status = BPLib_QCBOR_UInt64ParserImpl(ctx, &parsed->Node);
-        if (Status != BPLIB_SUCCESS)
-        {
-            return BPLIB_CBOR_DEC_TYPES_EID_IPN_NODE_DEC_ERR;
-        }
-
-        /* Node Service */
-        Status = BPLib_QCBOR_UInt64ParserImpl(ctx, &parsed->Service);
-        if (Status != BPLIB_SUCCESS)
-        {
-            return BPLIB_CBOR_DEC_TYPES_EID_IPN_SERV_DEC_ERR;
-        }
-
-        /* Exit SSP Array */
-        Status = BPLib_QCBOR_ExitArray(ctx);
-        if (Status != BPLIB_SUCCESS)
-        {
-            return BPLIB_CBOR_DEC_TYPES_EID_EXIT_SSP_ARRAY_ERR;
+            return Status;
         }
     }
     else if (parsed->Scheme == BPLIB_EID_SCHEME_DTN)
