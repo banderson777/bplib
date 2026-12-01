@@ -517,7 +517,8 @@ BPLib_Status_t BPLib_CBOR_EncodeAdminRecord(QCBOREncodeContext *Context, BPLib_B
             // BPLib_CBOR_EncodeBsr(&Context, &(AdminRecord.AdminRecordBody.BSR));
             break;
 
-        case BPLib_CT_CrsRecordTypeCode:
+        case BPLib_CT_StandardCrsRecordTypeCode:
+            case BPLib_CT_CrsRecordTypeCode:
             // BPLib_CBOR_EncodeCrs(&Context, &(AdminRecord.AdminRecordBody.CRS));
             break;
 

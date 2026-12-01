@@ -69,7 +69,8 @@ typedef enum
 {
     BPLib_CT_BsrRecordTypeCode = 1,
     /* BPLib_CT_???RecordTypeCode = 2, */
-    BPLib_CT_CrsRecordTypeCode = 3,
+    BPLib_CT_CrsRecordTypeCode = 3, /* Legacy lab code. */
+    BPLib_CT_StandardCrsRecordTypeCode = 14,
     BPLib_CT_CcsRecordTypeCode = 13,
 
     /* Others here when applicable */

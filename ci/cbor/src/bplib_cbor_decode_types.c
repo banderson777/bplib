@@ -419,6 +419,7 @@ BPLib_Status_t BPLib_QCBOR_AdminRecordContentParserImpl(QCBORDecodeContext* ctx,
                 /* TODO: Parse BSR admin record contents */
                 break;
 
+            case BPLib_CT_StandardCrsRecordTypeCode:
             case BPLib_CT_CrsRecordTypeCode:
                 /* TODO: Parse CRS admin record contents */
                 break;

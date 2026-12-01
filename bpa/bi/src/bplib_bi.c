@@ -103,7 +103,22 @@ BPLib_Status_t BPLib_BI_RecvFullBundleIn(BPLib_Instance_t* Inst, const void *Bun
         
         if (CandidateBundle->blocks.AdminRecordPayload != NULL)
         {
-            BPLib_ARP_ProcessNewCcs(CandidateBundle->blocks.AdminRecordPayload);
+            BPLib_ARP_AdminRecord_t *Record = CandidateBundle->blocks.AdminRecordPayload;
+            switch (Record->AdminRecordType)
+            {
+                case BPLib_CT_BsrRecordTypeCode:
+                    BPLib_ARP_ProcessBsr(Record, CandidateBundle);
+                    break;
+                case BPLib_CT_StandardCrsRecordTypeCode:
+                case BPLib_CT_CrsRecordTypeCode:
+                    BPLib_ARP_ProcessCrs(Record, CandidateBundle);
+                    break;
+                case BPLib_CT_CcsRecordTypeCode:
+                    BPLib_ARP_ProcessNewCcs(Record);
+                    break;
+                default:
+                    break;
+            }
         }
 
         Status = BPLib_QM_CreateJob(Inst, CandidateBundle, CONTACT_IN_BI_TO_EBP, 
