@@ -142,6 +142,7 @@ BPLib_Status_t BPLib_CT_AddToOpenCcs(BPLib_Instance_t *Instance, size_t OpenCcsI
         Open->ContactId != ContactId || !BPLib_EID_IsMatch(&Open->SourceAdminEid, &CtebPtr->BlockSrcAdminEID)))
     {
         BPLib_CT_BuildAndSendOpenCcs_Impl(Instance, Open);
+        if (Open->InProgress) return BPLIB_CT_CUSTODY_REFUSED_ERR;
         Occupied = false;
     }
     if (!Occupied)
@@ -163,6 +164,7 @@ BPLib_Status_t BPLib_CT_AddToOpenCcs(BPLib_Instance_t *Instance, size_t OpenCcsI
         /* Preserve routing/sequence identity across the reset and accept the
          * triggering acknowledgement into the next signal instead of dropping it. */
         BPLib_CT_BuildAndSendOpenCcs_Impl(Instance, Open);
+        if (Open->InProgress) return BPLIB_CT_CUSTODY_REFUSED_ERR;
         return BPLib_CT_AddToOpenCcs(Instance, OpenCcsIdx, ContactId, CtebPtr, DispositionCode);
     }
     if (Status != BPLIB_SUCCESS) return Status;
@@ -232,6 +234,7 @@ size_t BPLib_CT_GetOpenCcsIdx(BPLib_Instance_t* Instance, BPLib_EID_t *SourceAdm
     else
     {
         BPLib_CT_BuildAndSendOpenCcs_Impl(Instance, &(Context->OpenCcss[LargestCcsIdx]));
+        if (Context->OpenCcss[LargestCcsIdx].InProgress) return BPLIB_CT_MAX_OPEN_CCS;
         RetCcsIdx = LargestCcsIdx;
 
         Context->OpenCcss[RetCcsIdx].InProgress = true;
@@ -246,8 +249,9 @@ size_t BPLib_CT_GetOpenCcsIdx(BPLib_Instance_t* Instance, BPLib_EID_t *SourceAdm
 void BPLib_CT_BuildAndSendOpenCcs_Impl(BPLib_Instance_t* Instance, BPLib_CT_OpenCcs_t* OpenCcs)
 {
     /* Have ARP build CCS and send the open CCS */
-    BPLib_ARP_ProcessInProgressCcs(Instance, OpenCcs);
-    BPLib_CT_ResetOpenCcs(OpenCcs);
+    /* Keep the sequence ranges available for retry until the job queue owns the signal. */
+    if (BPLib_ARP_ProcessInProgressCcs(Instance, OpenCcs) == BPLIB_SUCCESS)
+        BPLib_CT_ResetOpenCcs(OpenCcs);
 
     return;
 }

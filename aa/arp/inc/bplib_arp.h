@@ -200,8 +200,8 @@ void BPLib_ARP_ProcessNewCcs(BPLib_ARP_AdminRecord_t* AdminRecord);
  *                          Instance also contains the memory pool used to create
  *                          the bundle
  * \param[in] InProgressCcs An in-progress CCS that has reached a configured limit
- * \return    void
+ * \return    BPLIB_SUCCESS once queued. On failure the caller retains the signal for retry.
  */
-void BPLib_ARP_ProcessInProgressCcs(BPLib_Instance_t* Instance, BPLib_CT_OpenCcs_t* InProgressCcs);
+BPLib_Status_t BPLib_ARP_ProcessInProgressCcs(BPLib_Instance_t* Instance, BPLib_CT_OpenCcs_t* InProgressCcs);
 
 #endif /* BPLIB_ARP_H */

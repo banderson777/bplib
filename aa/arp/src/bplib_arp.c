@@ -78,7 +78,7 @@ void BPLib_ARP_ProcessNewCcs(BPLib_ARP_AdminRecord_t* AdminRecord)
     BPLib_AS_Increment(BPLIB_EID_INSTANCE, BUNDLE_COUNT_CCS_RECEIVED, 1);
 }
 
-void BPLib_ARP_ProcessInProgressCcs(BPLib_Instance_t* Instance, BPLib_CT_OpenCcs_t* InProgressCcs)
+BPLib_Status_t BPLib_ARP_ProcessInProgressCcs(BPLib_Instance_t* Instance, BPLib_CT_OpenCcs_t* InProgressCcs)
 {
     BPLib_ARP_AdminRecord_t     CcsAdminRecord;
     BPLib_CT_DeserializedCcs_t* AdminRecordCcs;
@@ -206,11 +206,12 @@ void BPLib_ARP_ProcessInProgressCcs(BPLib_Instance_t* Instance, BPLib_CT_OpenCcs
     }
     else
     { /* BPLib_MEM_BundleAlloc returned NULL */
+        Status = BPLIB_CT_CUSTODY_REFUSED_ERR;
         BPLib_AS_Increment(BPLIB_EID_INSTANCE, BUNDLE_COUNT_GENERATED_REJECTED, 1);
         BPLib_EM_SendEvent(BPLIB_ARP_NULL_BUNDLE_ERR_EID,
                             BPLib_EM_EventType_ERROR,
                             "Could not allocate a bundle while processing an in-progress CCS");
     }
 
-    return;
+    return Status;
 }

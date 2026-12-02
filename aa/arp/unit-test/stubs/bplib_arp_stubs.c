@@ -104,12 +104,14 @@ void BPLib_ARP_ProcessCrs(BPLib_ARP_AdminRecord_t *AdminRecord, BPLib_Bundle_t *
  * Generated stub function for BPLib_ARP_ProcessInProgressCcs()
  * ----------------------------------------------------
  */
-void BPLib_ARP_ProcessInProgressCcs(BPLib_Instance_t *Instance, BPLib_CT_OpenCcs_t *InProgressCcs)
+BPLib_Status_t BPLib_ARP_ProcessInProgressCcs(BPLib_Instance_t *Instance, BPLib_CT_OpenCcs_t *InProgressCcs)
 {
+    UT_GenStub_SetupReturnBuffer(BPLib_ARP_ProcessInProgressCcs, BPLib_Status_t);
     UT_GenStub_AddParam(BPLib_ARP_ProcessInProgressCcs, BPLib_Instance_t *, Instance);
     UT_GenStub_AddParam(BPLib_ARP_ProcessInProgressCcs, BPLib_CT_OpenCcs_t *, InProgressCcs);
 
     UT_GenStub_Execute(BPLib_ARP_ProcessInProgressCcs, Basic, NULL);
+    return UT_GenStub_GetReturnValue(BPLib_ARP_ProcessInProgressCcs, BPLib_Status_t);
 }
 
 /*
