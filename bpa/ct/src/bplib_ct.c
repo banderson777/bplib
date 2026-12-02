@@ -101,13 +101,16 @@ BPLib_Status_t BPLib_CT_SignalCustodyImpl(BPLib_Instance_t *Inst, BPLib_Bundle_t
 
     if (DispCode == BPLib_CT_CustodyAccepted)
     {
-        if (StoreBundle)
+        /* Storage has already committed the bundle. Record ownership once even
+         * if the signal queue is full. An upstream duplicate retries signaling
+         * without reopening custody or advancing a transmitted entry backwards. */
+        if (StoreBundle && DbEntry->State == BPLib_CT_Initialized)
         {
             Inst->Ct.BundleCountInCustody++;
             DbEntry->State = BPLib_CT_InCustody;
+            BPLib_AS_Increment(BPLIB_EID_INSTANCE, BUNDLE_COUNT_ACCEPTED_CUSTODY, 1);
         }
-        
-        BPLib_AS_Increment(BPLIB_EID_INSTANCE, BUNDLE_COUNT_ACCEPTED_CUSTODY, 1);
+
     }
     else
     {
@@ -615,9 +618,9 @@ BPLib_Status_t BPLib_CT_CompleteDelivery(BPLib_Instance_t *Inst, BPLib_Bundle_t 
         {
             Status = BPLib_CT_RemoveFromCtdb(Inst, DbEntry);
         }
-        else
+        else if (DbEntry->State != BPLib_CT_Delivered && DbEntry->State != BPLib_CT_Transferred)
         {
-            /* Let storage delete CTDB entry */
+            /* Let storage delete CTDB entry. Repeated delivery is idempotent. */
             DbEntry->State = BPLib_CT_Delivered;
             Inst->Ct.BundleCountInCustody--;
         }
