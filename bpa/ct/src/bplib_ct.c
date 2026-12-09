@@ -1,3 +1,4 @@
+#include "bplib_lab_trace.h"
 /* Local integration modifications (banderson777, 2026); see LOCAL_CHANGES.md. */
 /*
  * NASA Docket No. GSC-19,559-1, and identified as "Delay/Disruption Tolerant Networking 
@@ -97,6 +98,10 @@ BPLib_Status_t BPLib_CT_SignalCustodyImpl(BPLib_Instance_t *Inst, BPLib_Bundle_t
 
         Status = BPLib_CT_AddToOpenCcs(Inst, OpenCcsIdx, Bundle->Meta.IngressID,
                                         CtebPtr, DispCode);
+        BPLAB("signal_queue", "id=%u contact=%u sid=%llu seq=%llu disp=%d status=%d",
+              (unsigned)Bundle->blocks.PrimaryBlock.BundleId, (unsigned)Bundle->Meta.IngressID,
+              (unsigned long long)CtebPtr->BundleSeqId, (unsigned long long)CtebPtr->BundleSeqNum,
+              (int)DispCode, (int)Status);
     }
 
     if (DispCode == BPLib_CT_CustodyAccepted)
@@ -108,6 +113,10 @@ BPLib_Status_t BPLib_CT_SignalCustodyImpl(BPLib_Instance_t *Inst, BPLib_Bundle_t
         {
             Inst->Ct.BundleCountInCustody++;
             DbEntry->State = BPLib_CT_InCustody;
+            BPLAB("accept", "id=%u src=%llu created=%llu seq=%llu", (unsigned)DbEntry->BundleId,
+                  (unsigned long long)Bundle->blocks.PrimaryBlock.SrcEID.Node,
+                  (unsigned long long)Bundle->blocks.PrimaryBlock.Timestamp.CreateTime,
+                  (unsigned long long)Bundle->blocks.PrimaryBlock.Timestamp.SequenceNumber);
             BPLib_AS_Increment(BPLIB_EID_INSTANCE, BUNDLE_COUNT_ACCEPTED_CUSTODY, 1);
         }
 
@@ -421,6 +430,8 @@ BPLib_Status_t BPLib_CT_UpdateBundle(BPLib_Instance_t* Inst, BPLib_Bundle_t *Bun
                     CtebPtr->BundleSeqId = SeqId;
                     CtebPtr->BundleSeqNum = SeqNum;
                     DbEntry->State = BPLib_CT_Transmitted;
+                    BPLAB("assignment", "id=%u contact=%u sid=%llu seq=%llu", (unsigned)DbEntry->BundleId,
+                          (unsigned)Bundle->Meta.EgressID, (unsigned long long)SeqId, (unsigned long long)SeqNum);
                 }
             }
         }

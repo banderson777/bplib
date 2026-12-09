@@ -1,3 +1,4 @@
+#include "bplib_lab_trace.h"
 /* Local integration modifications (banderson777, 2026); see LOCAL_CHANGES.md. */
 /*
  * NASA Docket No. GSC-19,559-1, and identified as "Delay/Disruption Tolerant Networking 
@@ -250,7 +251,9 @@ void BPLib_CT_BuildAndSendOpenCcs_Impl(BPLib_Instance_t* Instance, BPLib_CT_Open
 {
     /* Have ARP build CCS and send the open CCS */
     /* Keep the sequence ranges available for retry until the job queue owns the signal. */
-    if (BPLib_ARP_ProcessInProgressCcs(Instance, OpenCcs) == BPLIB_SUCCESS)
+    BPLib_Status_t result = BPLib_ARP_ProcessInProgressCcs(Instance, OpenCcs);
+    BPLAB("signal_submit", "contact=%u status=%d", (unsigned)OpenCcs->ContactId, (int)result);
+    if (result == BPLIB_SUCCESS)
         BPLib_CT_ResetOpenCcs(OpenCcs);
 
     return;
@@ -322,6 +325,9 @@ BPLib_Status_t BPLib_CT_ProcessBundleSeqCollection(BPLib_Instance_t *Inst,
             else if (SeqRangeIdx % 2 == 0)
             {
                 BundleId = DbEntry->BundleId;
+                BPLAB("signal_received", "id=%u sid=%llu seq=%llu disp=%d", (unsigned)BundleId,
+                      (unsigned long long)SeqCollection->SeqId, (unsigned long long)NextSeqNum,
+                      (int)SeqCollection->DispositionCode);
 
                 /* Positive disposition code indicates custody was accepted */
                 if (SeqCollection->DispositionCode > 0)
@@ -331,6 +337,10 @@ BPLib_Status_t BPLib_CT_ProcessBundleSeqCollection(BPLib_Instance_t *Inst,
                     Status = BPLib_STOR_AddToCustodialUpdateBatch(Inst, BundleId, BPLIB_CT_MARK_DELETE);
                     pthread_mutex_lock(&Inst->Ct.Lock);
                     if (Status != BPLIB_SUCCESS) goto finish;
+                    /* The storage transaction has committed, even if a concurrent
+                     * collector already removed the entry from the in-memory CTDB. */
+                    BPLAB("release_committed", "id=%u sid=%llu seq=%llu", (unsigned)BundleId,
+                          (unsigned long long)SeqCollection->SeqId, (unsigned long long)NextSeqNum);
                     /* The CT entry may have changed while its lock was released. */
                     TempStatus = BPLib_CT_GetEntryFromCtdbWithSeq(&Inst->Ct, SeqCollection->SeqId,
                                                                NextSeqNum, &DbEntry);
@@ -339,6 +349,8 @@ BPLib_Status_t BPLib_CT_ProcessBundleSeqCollection(BPLib_Instance_t *Inst,
                         if (DbEntry->State != BPLib_CT_Initialized && DbEntry->State != BPLib_CT_Transferred)
                             Inst->Ct.BundleCountInCustody--;
                         DbEntry->State = BPLib_CT_Transferred;
+                        BPLAB("release", "id=%u sid=%llu seq=%llu", (unsigned)BundleId,
+                              (unsigned long long)SeqCollection->SeqId, (unsigned long long)NextSeqNum);
                     }
 
                     BPLib_AS_Increment(BPLIB_EID_INSTANCE, BUNDLE_COUNT_CUSTODY_TRANSFERRED, 1);

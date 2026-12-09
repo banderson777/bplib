@@ -10,7 +10,18 @@ manifest identify local work; commit history records the exact changes. Detailed
 fix reviews, regression tests and validation evidence live in the main integration
 repository's docs/ directory. This branch supports the native integration lab.
 
+## Durable custody under load
+
+A successful downstream custody release marks its stored bundle as egressed. Storage
+maintenance now reclaims a bounded batch of eligible rows while unrelated transfers
+remain active. Expiration scans retain their existing scheduling policy. A Linux
+diagnostic build can use `BPLIB_LUNAR_TRACE` and the per-process `BPLIB_ORBIT_PROBE`
+setting to correlate custody sequence matches, committed releases and storage waits.
+The integration runbook documents the ten-node post-shutdown database audit.
+
 ## Modified and added source/configuration
+
+- `inc/bplib_lab_trace.h`
 
 - `CMakeLists.txt`
 - `bpa/ct/inc/bplib_ct.h`

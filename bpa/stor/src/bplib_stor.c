@@ -1,3 +1,4 @@
+#include "bplib_lab_trace.h"
 /* Local integration modifications (banderson777, 2026); see LOCAL_CHANGES.md. */
 /*
  * NASA Docket No. GSC-19,559-1, and identified as "Delay/Disruption Tolerant Networking 
@@ -38,6 +39,22 @@
 #include "bplib_inst.h"
 
 #include <stdio.h>
+#ifdef BPLIB_LUNAR_TRACE
+/** Time storage serialization separately from the SQL work performed under the lock. */
+static inline int lab_storage_lock(pthread_mutex_t *mutex, const char *op)
+{
+    if (!getenv("BPLIB_ORBIT_PROBE")) return pthread_mutex_lock(mutex);
+    uint64_t start = lab_clock();
+    int rc = pthread_mutex_lock(mutex);
+    uint64_t elapsed = lab_clock()-start;
+    BPLAB("db_wait", "op=%s ns=%llu rc=%d", op, (unsigned long long)elapsed, rc);
+    return rc;
+}
+#define STORAGE_LOCK(m) lab_storage_lock((m), __func__)
+#else
+#define STORAGE_LOCK(m) pthread_mutex_lock(m)
+#endif
+
 
 /* ======= */
 /* Globals */
@@ -284,7 +301,7 @@ BPLib_Status_t BPLib_STOR_StoreBundle(BPLib_Instance_t* Inst, BPLib_Bundle_t* Bu
 
     CacheInst = &Inst->BundleStorage;
 
-    pthread_mutex_lock(&CacheInst->lock);
+    STORAGE_LOCK(&CacheInst->lock);
 
     size_t Remaining = CacheInst->BytesStorageInUse < BPLIB_MAX_STORED_BUNDLE_BYTES
         ? BPLIB_MAX_STORED_BUNDLE_BYTES - CacheInst->BytesStorageInUse : 0;
@@ -359,7 +376,7 @@ BPLib_Status_t BPLib_STOR_FlushPending(BPLib_Instance_t* Inst)
         return BPLIB_NULL_PTR_ERROR;
     }
 
-    pthread_mutex_lock(&Inst->BundleStorage.lock);
+    STORAGE_LOCK(&Inst->BundleStorage.lock);
 
     if (Inst->BundleStorage.InsertBatchSize > 0)
     {
@@ -443,7 +460,7 @@ BPLib_Status_t BPLib_STOR_EgressForID(BPLib_Instance_t* Inst, uint32_t EgressID,
         EgressQueue = &(Inst->ContactEgressJobs[EgressID]);
     }
 
-    pthread_mutex_lock(&CacheInst->lock);
+    STORAGE_LOCK(&CacheInst->lock);
 
     /* Ingress can stay busy for an entire contact. Give each egress poll
      * a bounded batch so eligible custody retransmissions can progress.
@@ -589,7 +606,7 @@ BPLib_Status_t BPLib_STOR_GarbageCollect(BPLib_Instance_t* Inst)
 
     CacheInst = &Inst->BundleStorage;
 
-    pthread_mutex_lock(&CacheInst->lock);    
+    STORAGE_LOCK(&CacheInst->lock);
 
     /* Retry retained custody work even when traffic suppresses garbage collection. */
     if (CacheInst->CustodyUpdateBatch.Size > 0)
@@ -599,8 +616,9 @@ BPLib_Status_t BPLib_STOR_GarbageCollect(BPLib_Instance_t* Inst)
     }
 
 
-    if (TriggerCustodialGc || 
-       (BPLib_STOR_IsIngressEgressActive(Inst) == false && CacheInst->BundleCountStored != 0))
+    bool scan_expired = TriggerCustodialGc ||
+        (!BPLib_STOR_IsIngressEgressActive(Inst) && CacheInst->BundleCountStored != 0);
+    if (scan_expired)
     {
         /* 
         ** Avoid searching the DB if any of the ingress/egress queues are not empty or
@@ -633,6 +651,13 @@ BPLib_Status_t BPLib_STOR_GarbageCollect(BPLib_Instance_t* Inst)
                                 NumExpired);
         }
 
+    }
+
+    /* Successful release commits egress_attempted and updates the outstanding
+     * count under this lock. Reclaim a bounded indexed batch even if unrelated
+     * transfers keep the instance active; expired-bundle scans remain deferred. */
+    if (scan_expired || CacheInst->BundleCountStored > CacheInst->BundleCountNotEgressed)
+    {
         Status = BPLib_SQL_DiscardEgressed(Inst, &NumDiscarded);
         if (Status != BPLIB_SUCCESS)
         {
@@ -729,7 +754,7 @@ BPLib_Status_t BPLib_STOR_Cleanup(BPLib_Instance_t* Inst)
     BPLib_EM_SendEvent(BPLIB_STOR_CLEANUP_INF_EID, BPLib_EM_EventType_INFORMATION,
             "Beginning storage cleanup. This may take a while and may interrupt any pending storage operations.");
 
-    pthread_mutex_lock(&(Inst->BundleStorage.lock));
+    STORAGE_LOCK(&(Inst->BundleStorage.lock));
 
     Status = BPLib_SQL_Cleanup(Inst);
 
@@ -750,8 +775,13 @@ BPLib_Status_t BPLib_STOR_AddToCustodialUpdateBatch(BPLib_Instance_t *Inst, uint
     /* A CCS may release upstream custody as soon as this returns success.
      * Commit synchronously: no accepted operation exists only in RAM. */
     BPLib_STOR_CtUpdateBatch_t Batch = {.Size = 1, .BundleIDs = {BundleId}, .Ops = {Op}};
-    pthread_mutex_lock(&Inst->BundleStorage.lock);
+    STORAGE_LOCK(&Inst->BundleStorage.lock);
+#ifdef BPLIB_LUNAR_TRACE
+    uint64_t start_sql = lab_clock();
+#endif
     BPLib_Status_t Status = BPLib_SQL_UpdateCustodialBundles(Inst, &Batch);
+    BPLAB("db_custody", "id=%u op=%d ns=%llu rc=%d", (unsigned)BundleId, (int)Op,
+          (unsigned long long)(lab_clock()-start_sql), (int)Status);
     pthread_mutex_unlock(&Inst->BundleStorage.lock);
     return Status;
 }
@@ -765,7 +795,7 @@ void BPLib_STOR_UpdateCustodialBundles(BPLib_Instance_t* Inst)
         return;
     }
 
-    pthread_mutex_lock(&(Inst->BundleStorage.lock));
+    STORAGE_LOCK(&(Inst->BundleStorage.lock));
 
     CustodyBatch = &(Inst->BundleStorage.CustodyUpdateBatch);
 
@@ -794,7 +824,7 @@ BPLib_Status_t BPLib_STOR_SetNewRetransmitTrigger(BPLib_Instance_t *Inst, uint32
         return BPLIB_INVALID_CONT_ID_ERR;
     }
 
-    pthread_mutex_lock(&(Inst->BundleStorage.lock));
+    STORAGE_LOCK(&(Inst->BundleStorage.lock));
 
     Status = BPLib_SQL_SetNewRetransmitTrigger(Inst, ContactId,
                 Inst->ContCtxt[ContactId].Config.DestEIDs, BPLIB_MAX_CONTACT_DEST_EIDS, 
