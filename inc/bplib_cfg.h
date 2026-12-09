@@ -59,7 +59,9 @@ extern "C" {
  *          This drives the number of entries in the CLA configuration
  *          tables, as well as the number of CLA In/Out tasks in BPNode
  */
+#ifndef BPLIB_MAX_NUM_CONTACTS
 #define BPLIB_MAX_NUM_CONTACTS 3
+#endif
 
 /**
  * \brief Maximum number of destination EID patterns per contact
