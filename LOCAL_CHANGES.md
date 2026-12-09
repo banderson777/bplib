@@ -10,6 +10,10 @@ manifest identify local work; commit history records the exact changes. Detailed
 fix reviews, regression tests and validation evidence live in the main integration
 repository's docs/ directory. This branch supports the native integration lab.
 
+## Orbital contact queue diagnostics
+
+The instrumented Linux mission can select one contact queue per process. The probe records when the producer offers a bundle to that queue, when the queue accepts it, and when the worker removes it. Identity and depth are captured under the queue lock while the bundle is owned. Ordinary builds omit the probes and retain the same queue layout.
+
 ## Durable custody under load
 
 A successful downstream custody release marks its stored bundle as egressed. Storage

@@ -18,7 +18,32 @@
  *
  */
 
+#include "bplib_lab_trace.h"
 #include "bplib_qm_waitqueue.h"
+#ifdef BPLIB_LUNAR_TRACE
+#include "bplib_bblocks.h"
+#include <stdatomic.h>
+static atomic_uintptr_t traced_queue;
+
+void BPLib_QM_TraceEgressQueue(BPLib_QM_WaitQueue_t *queue)
+{
+    atomic_store(&traced_queue, (uintptr_t)queue);
+}
+
+/** Read the primary identity while the queue mutex protects bundle ownership. */
+static void trace_item(const char *stage, const void *item, size_t depth, uint64_t ready)
+{
+    BPLib_Bundle_t *bundle;
+    memcpy(&bundle, item, sizeof(bundle));
+    BPLAB(stage, "id=%u src=%llu created=%llu seq=%llu admin=%u depth=%zu ready=%llu thread=%lu",
+          (unsigned)bundle->blocks.PrimaryBlock.BundleId,
+          (unsigned long long)bundle->blocks.PrimaryBlock.SrcEID.Node,
+          (unsigned long long)bundle->blocks.PrimaryBlock.Timestamp.CreateTime,
+          (unsigned long long)bundle->blocks.PrimaryBlock.Timestamp.SequenceNumber,
+          (unsigned)((bundle->blocks.PrimaryBlock.BundleProcFlags & BPLIB_BUNDLE_PROC_ADMIN_RECORD_FLAG) != 0),
+          depth, (unsigned long long)ready, (unsigned long)pthread_self());
+}
+#endif
 
 #include <string.h>
 #include <stdlib.h>
@@ -85,6 +110,10 @@ void BPLib_QM_WaitQueueDestroy(BPLib_QM_WaitQueue_t* q)
         return;
     }
 
+#ifdef BPLIB_LUNAR_TRACE
+    uintptr_t expected = (uintptr_t)q;
+    (void)atomic_compare_exchange_strong(&traced_queue, &expected, (uintptr_t)0);
+#endif
     free(q->storage);
     q->storage = NULL;
     q->el_size = 0;
@@ -104,6 +133,9 @@ bool BPLib_QM_WaitQueueTryPush(BPLib_QM_WaitQueue_t* q, const void* item, int ti
     struct timespec deadline;
     int rc;
 
+#ifdef BPLIB_LUNAR_TRACE
+    uint64_t ready = q && (uintptr_t)q == atomic_load(&traced_queue) ? lab_clock() : 0;
+#endif
     if ((q == NULL) || (item == NULL))
     {
         return false;
@@ -132,6 +164,9 @@ bool BPLib_QM_WaitQueueTryPush(BPLib_QM_WaitQueue_t* q, const void* item, int ti
     q->rear = (q->rear  + 1) % q->capacity;
     memcpy((void*)(((char *)q->storage) + (q->rear*q->el_size)), item, q->el_size);
     q->size++;
+#ifdef BPLIB_LUNAR_TRACE
+    if (ready) trace_item("orb_enqueue", item, q->size, ready);
+#endif
 
     /* Notify other pulling threads that an item can be pulled. */
     pthread_cond_signal(&q->cv_pull);
@@ -174,6 +209,9 @@ bool BPLib_QM_WaitQueueTryPull(BPLib_QM_WaitQueue_t* q, void* ret_item, int time
     /* Pull an item */
     memcpy(ret_item, (void*)(((char *)q->storage) + (q->front*q->el_size)), q->el_size);
     q->size--;
+#ifdef BPLIB_LUNAR_TRACE
+    if ((uintptr_t)q == atomic_load(&traced_queue)) trace_item("orb_dequeue", ret_item, q->size, 0);
+#endif
     q->front = (q->front + 1) % (q->capacity); 
 
     /* Notify other pushing threads that an item can be pushed */

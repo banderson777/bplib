@@ -13,6 +13,18 @@
 #include <stdlib.h>
 #include <time.h>
 #include <unistd.h>
+#include <string.h>
+/** Select one contact for per-transfer measurements on the native lab host. */
+static inline int lab_selected_contact(const char *name, unsigned contact)
+{
+    const char *setting = getenv(name);
+    char number[16];
+    if (!setting) return 0;
+    snprintf(number, sizeof(number), "%u", contact);
+    return strcmp(number, setting) == 0;
+}
+#define lab_egress_contact(contact) lab_selected_contact("BPLIB_TRACE_EGRESS_CONTACT", contact)
+#define lab_ground_contact(contact) lab_selected_contact("BPLIB_TRACE_GROUND_CONTACT", contact)
 /** Use the same Linux monotonic epoch as the workload publisher and delivery probes. */
 static inline uint64_t lab_clock(void)
 {

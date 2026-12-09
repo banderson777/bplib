@@ -53,6 +53,11 @@ typedef struct BPLib_QM_WaitQueue
     pthread_cond_t cv_push; /**< Condition variable for waiting on pushes */
 } BPLib_QM_WaitQueue_t;
 
+#ifdef BPLIB_LUNAR_TRACE
+/** Select the single typed contact queue measured in this native test process. */
+void BPLib_QM_TraceEgressQueue(BPLib_QM_WaitQueue_t *queue);
+#endif
+
 /**
  * @brief Initializes a wait queue.
  * 

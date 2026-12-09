@@ -18,6 +18,7 @@
  *
  */
 
+#include "bplib_lab_trace.h"
 #include "bplib_qm.h"
 #include "bplib_qm_job.h"
 #include "bplib_pl.h"
@@ -91,6 +92,12 @@ BPLib_Status_t BPLib_QM_QueueTableInit(BPLib_Instance_t* inst, size_t MaxJobs)
         {
             QueueInit = false;
         }
+#ifdef BPLIB_LUNAR_TRACE
+        else if (lab_egress_contact(i))
+        {
+            BPLib_QM_TraceEgressQueue(&inst->ContactEgressJobs[i]);
+        }
+#endif
     }
 
     if (QueueInit == false)
