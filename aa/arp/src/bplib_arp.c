@@ -78,6 +78,9 @@ void BPLib_ARP_ProcessNewCcs(BPLib_ARP_AdminRecord_t* AdminRecord)
     BPLib_AS_Increment(BPLIB_EID_INSTANCE, BUNDLE_COUNT_CCS_RECEIVED, 1);
 }
 
+/** Build a custody signal from the caller's open sequence collections. Success
+ * hands its administrative bundle to the worker queue. A queue failure frees
+ * the temporary bundle and propagates the status to the custody manager. */
 BPLib_Status_t BPLib_ARP_ProcessInProgressCcs(BPLib_Instance_t* Instance, BPLib_CT_OpenCcs_t* InProgressCcs)
 {
     BPLib_ARP_AdminRecord_t     CcsAdminRecord;
