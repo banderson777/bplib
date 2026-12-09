@@ -56,3 +56,8 @@ portable SQLite storage, and rejection of data after the CBOR payload. The
 storage runner uses a codec stub so it can test SQL and egress behavior in
 isolation. The parent integration suite tests SQLite recovery with the real
 codec.
+
+A generic negative CCS custody disposition (−1), including a downstream
+storage refusal, preserves the retained bundle's existing egress retry deadline.
+The contact configuration supplies the interval. Repeated refusals leave that
+deadline intact. A positive custody signal or expiration ends retry eligibility.

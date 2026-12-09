@@ -346,12 +346,19 @@ BPLib_Status_t BPLib_CT_ProcessBundleSeqCollection(BPLib_Instance_t *Inst,
                 /* Negative disposition code indicates custody was rejected */
                 else
                 {
-                    /* Request storage turn retransmit timer off */
-                    pthread_mutex_unlock(&Inst->Ct.Lock);
-                    Status = BPLib_STOR_AddToCustodialUpdateBatch(Inst, BundleId, BPLIB_CT_STOP_RETRANSMIT);
-                    pthread_mutex_lock(&Inst->Ct.Lock);
-
-                    if (Status != BPLIB_SUCCESS) goto finish;
+                    /* A storage refusal uses the generic custody-refused disposition.
+                     * Remote egress already armed the next retry at the contact's
+                     * configured interval. Preserve that deadline: duplicate refusals
+                     * must neither accelerate retransmission nor postpone it forever.
+                     * Storage excludes expired bundles when selecting another egress. */
+                    if (SeqCollection->DispositionCode != BPLib_CT_CustodyRefused)
+                    {
+                        /* Preserve the existing stop policy for other negative codes. */
+                        pthread_mutex_unlock(&Inst->Ct.Lock);
+                        Status = BPLib_STOR_AddToCustodialUpdateBatch(Inst, BundleId, BPLIB_CT_STOP_RETRANSMIT);
+                        pthread_mutex_lock(&Inst->Ct.Lock);
+                        if (Status != BPLIB_SUCCESS) goto finish;
+                    }
 
                     BPLib_AS_Increment(BPLIB_EID_INSTANCE, BUNDLE_COUNT_CUSTODY_REJECTED, 1);
                 }
