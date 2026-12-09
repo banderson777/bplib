@@ -213,6 +213,15 @@ BPLib_Status_t BPLib_PI_ValidateConfigs(void *TblData);
 BPLib_Status_t BPLib_PI_Ingress(BPLib_Instance_t *Inst, uint32_t ChanId, 
                                                         void *AduPtr, size_t AduSize);
 
+/** Submit a channel ADU without waiting for worker queue space (DIG DTN.4.00010).
+ * Inst, ChanId, AduPtr and AduSize follow BPLib_PI_Ingress. The caller owns the
+ * ADU buffer throughout. Success transfers the generated bundle to the worker.
+ * A full queue or exhausted pool leaves the ADU available for a later retry.
+ * Invalid channel, pointer and payload length errors require corrected input.
+ */
+BPLib_Status_t BPLib_PI_TryIngress(BPLib_Instance_t *Inst, uint32_t ChanId,
+                                  void *AduPtr, size_t AduSize);
+
 /**
  * \brief Bundle Egress
  *

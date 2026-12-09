@@ -421,21 +421,6 @@ BPLib_Status_t BPLib_STOR_EgressForID(BPLib_Instance_t* Inst, uint32_t EgressID,
         return BPLIB_STOR_PARAM_ERR;
     }
 
-    if (BPLib_QM_IsIngressIdle(Inst) == false || Inst->BundleStorage.BundleCountNotEgressed == 0)
-    {
-        /* 
-        ** Avoid searching the DB if the unsorted jobs queue (which is the ingress queue) isn't empty.
-        ** Note: this is a pretty critical performance optimization that allows bplib
-        ** to use all of its CPU resources for ingress.
-        ** We also skip searching the DB if we already know that there are no bundles
-        ** remaining in storage that have not been egressed
-        */
-
-        *NumEgressed = 0;
-
-        return BPLIB_SUCCESS;
-    }
-
     /* Determine which channel or contact's batch we're examining */
     CacheInst = &Inst->BundleStorage;
 
@@ -459,6 +444,17 @@ BPLib_Status_t BPLib_STOR_EgressForID(BPLib_Instance_t* Inst, uint32_t EgressID,
     }
 
     pthread_mutex_lock(&CacheInst->lock);
+
+    /* Ingress can stay busy for an entire contact. Give each egress poll
+     * a bounded batch so eligible custody retransmissions can progress.
+     * Check both the counter and this contact/channel batch under the lock:
+     * previously loaded entries still need service after the counter hits zero. */
+    if (CacheInst->BundleCountNotEgressed == 0 && BPLib_STOR_LoadBatch_IsEmpty(LoadBatch))
+    {
+        pthread_mutex_unlock(&CacheInst->lock);
+        *NumEgressed = 0;
+        return BPLIB_SUCCESS;
+    }
 
     /* If the load batch is empty, try to read more from storage */
     if (BPLib_STOR_LoadBatch_IsEmpty(LoadBatch))

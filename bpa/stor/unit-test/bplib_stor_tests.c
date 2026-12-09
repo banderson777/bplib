@@ -232,7 +232,8 @@ void Test_BPLib_STOR_UpdateCustodialBundles_Nominal(void)
     UtAssert_INT32_EQ(BundlesPerOp, Context_BPLib_AS_Increment[1].Amount);
     UtAssert_EQ(uint32_t, BplibInst.BundleStorage.BundleCountStored, NumBundles - BundlesPerOp);
 
-    /* Try to egress all bundles marked for retransmission */
+    /* A busy ingress queue must allow due custody retransmissions to progress. */
+    UT_SetDefaultReturnValue(UT_KEY(BPLib_QM_IsIngressIdle), false);
     BplibInst.ContCtxt[0].Config.DestEIDs[0].MaxNode = 100;
     BplibInst.ContCtxt[0].Config.DestEIDs[0].MinNode = 100;
     BplibInst.ContCtxt[0].Config.DestEIDs[0].MaxService = 1;

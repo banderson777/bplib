@@ -411,9 +411,12 @@ BPLib_Status_t BPLib_PI_ValidateConfigs(void *TblData)
     return BPLIB_SUCCESS;
 }
 
-/* Ingress an ADU */
-BPLib_Status_t BPLib_PI_Ingress(BPLib_Instance_t* Inst, uint32_t ChanId, 
-                                                            void *AduPtr, size_t AduSize)
+/** Accept a channel ADU for transport (DIG DTN.4.00010). The application keeps
+ * its input buffer. On successful queue insertion the worker owns the new bundle.
+ * On failure, release any allocation here so callers can retry transient pressure.
+ * QueueTimeout selects the job insertion policy for the two public entry points. */
+static BPLib_Status_t IngressAdu(BPLib_Instance_t *Inst, uint32_t ChanId,
+                                 void *AduPtr, size_t AduSize, int QueueTimeout)
 {
     BPLib_Bundle_t *NewBundle;
     BPLib_PI_Config_t *CurrCanonConfig;
@@ -461,7 +464,7 @@ BPLib_Status_t BPLib_PI_Ingress(BPLib_Instance_t* Inst, uint32_t ChanId,
     NewBundle = BPLib_MEM_BundleAlloc(&Inst->pool, (const void*)AduPtr, AduSize);
     if (NewBundle == NULL)
     {
-        Status = BPLIB_NULL_PTR_ERROR;
+        Status = BPLIB_STOR_NO_MEM_ERR;
     }
     else
     {
@@ -514,7 +517,7 @@ BPLib_Status_t BPLib_PI_Ingress(BPLib_Instance_t* Inst, uint32_t ChanId,
         (void) BPLib_EBP_InitializeExtensionBlocks(Inst, NewBundle, ChanId);
 
         Status = BPLib_QM_CreateJob(Inst, NewBundle, CHANNEL_IN_PI_TO_EBP, 
-                                                BPLIB_QM_PRIORITY_NORMAL, QM_WAIT_FOREVER);
+                                                BPLIB_QM_PRIORITY_NORMAL, QueueTimeout);
     }
 
     if (Status == BPLIB_SUCCESS)
@@ -525,7 +528,7 @@ BPLib_Status_t BPLib_PI_Ingress(BPLib_Instance_t* Inst, uint32_t ChanId,
     }
     else 
     {
-        BPLib_MEM_BundleFree(&Inst->pool, NewBundle);
+        if (NewBundle != NULL) BPLib_MEM_BundleFree(&Inst->pool, NewBundle);
         BPLib_AS_Increment(BPLIB_EID_INSTANCE, BUNDLE_COUNT_GENERATED_REJECTED, 1);
         BPLib_EM_SendEvent(BPLIB_PI_INGRESS_ERR_EID, BPLib_EM_EventType_ERROR,
             "[ADU In #%d]: Failed to ingress an ADU. Error = %d.",
@@ -533,6 +536,18 @@ BPLib_Status_t BPLib_PI_Ingress(BPLib_Instance_t* Inst, uint32_t ChanId,
     }
 
     return Status;
+}
+
+BPLib_Status_t BPLib_PI_Ingress(BPLib_Instance_t *Inst, uint32_t ChanId,
+                               void *AduPtr, size_t AduSize)
+{
+    return IngressAdu(Inst, ChanId, AduPtr, AduSize, QM_WAIT_FOREVER);
+}
+
+BPLib_Status_t BPLib_PI_TryIngress(BPLib_Instance_t *Inst, uint32_t ChanId,
+                                  void *AduPtr, size_t AduSize)
+{
+    return IngressAdu(Inst, ChanId, AduPtr, AduSize, QM_NO_WAIT);
 }
 
 /* Egress an ADU */
