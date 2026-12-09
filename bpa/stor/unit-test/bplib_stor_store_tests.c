@@ -113,8 +113,9 @@ void Test_BPLib_STOR_StoreBundle_Nominal(void)
     /* Store a bundle */
     UtAssert_INT32_EQ(BPLib_STOR_StoreBundle(&BplibInst, &Bundle), BPLIB_SUCCESS);
 
-    /* At this point, batch size should be 1, and nothing should have been flushed*/
-    UtAssert_INT32_EQ(BplibInst.BundleStorage.InsertBatchSize, 1);
+    /* The lab commits a single bundle immediately. Larger batches keep it
+     * pending until FlushPending, with the same final ownership contract. */
+    UtAssert_INT32_EQ(BplibInst.BundleStorage.InsertBatchSize, BPLIB_STOR_INSERTBATCHSIZE > 1);
 
     /* Flush to disk */
     UtAssert_INT32_EQ(BPLib_STOR_FlushPending(&BplibInst), BPLIB_SUCCESS);
@@ -142,10 +143,15 @@ void Test_BPLib_STOR_StoreBundle_SQLFail(void)
 
     Bundle.Meta.IsCustodial = false;
     
-    /* Store and flush bundle */
+    /* The API that triggers the SQL transaction must surface its failure. */
+    sqlite3 *saved_db = BplibInst.BundleStorage.db;
     BplibInst.BundleStorage.db = NULL;
-    UtAssert_INT32_EQ(BPLib_STOR_StoreBundle(&BplibInst, &Bundle), BPLIB_SUCCESS);
-    UtAssert_INT32_EQ(BPLib_STOR_FlushPending(&BplibInst), BPLIB_STOR_SQL_STORAGE_ERR);
+    UtAssert_INT32_EQ(BPLib_STOR_StoreBundle(&BplibInst, &Bundle),
+                      BPLIB_STOR_INSERTBATCHSIZE == 1 ? BPLIB_STOR_SQL_STORAGE_ERR : BPLIB_SUCCESS);
+    UtAssert_INT32_EQ(BPLib_STOR_FlushPending(&BplibInst),
+                      BPLIB_STOR_INSERTBATCHSIZE == 1 ? BPLIB_SUCCESS : BPLIB_STOR_SQL_STORAGE_ERR);
+    BplibInst.BundleStorage.db = saved_db;
+    BPLib_STOR_Test_FreeTestBundle(&Bundle);
 
     /* Ensure the bundle was still freed despite the SQL error */
     UtAssert_STUB_COUNT(BPLib_MEM_BundleFree, 1);
@@ -167,11 +173,10 @@ void Test_BPLib_STOR_StoreBundle_StoreBatch(void)
     /* Store a batch worth of bundles */
     for (i = 0; i < BPLIB_STOR_INSERTBATCHSIZE - 1; i++)
     {
-        BPLib_STOR_Test_CreateTestBundle(&Bundles[i], 0);
-        UtAssert_INT32_EQ(BPLib_STOR_StoreBundle(&BplibInst, &Bundles[i]), BPLIB_SUCCESS);
+        BPLib_STOR_Test_CreateTestBundle(&Bundles[i], i);
         Bundles[i].blocks.PrimaryBlock.Timestamp.CreateTime = i;
         Bundles[i].Meta.IsCustodial = false;
-        Bundles[i].blocks.PrimaryBlock.BundleId = i; /* To prevent duplicates */
+        UtAssert_INT32_EQ(BPLib_STOR_StoreBundle(&BplibInst, &Bundles[i]), BPLIB_SUCCESS);
     }
 
     /* At this point, batch size should be INSERTBATCHSIZE - 1, and nothing should have been flushed */
@@ -204,39 +209,26 @@ void Test_BPLib_STOR_StoreBundle_StoreBatch(void)
 /* Test that storing a batch worth of duplicate bundles only stores one bundle */
 void Test_BPLib_STOR_StoreBundle_Duplicates(void)
 {
-    BPLib_Bundle_t Bundle;
-    int i;
+    BPLib_Bundle_t first, replay;
 
-    BPLib_STOR_Test_CreateTestBundle(&Bundle, 0);
-
-    Bundle.Meta.IsCustodial = false;
-
-    /* Store a batch worth of bundles */
-    for (i = 0; i < BPLIB_STOR_INSERTBATCHSIZE - 1; i++)
-    {
-        UtAssert_INT32_EQ(BPLib_STOR_StoreBundle(&BplibInst, &Bundle), BPLIB_SUCCESS);
-    }
-
-    /* At this point, batch size should be INSERTBATCHSIZE - 1, and nothing should have been flushed */
-    UtAssert_INT32_EQ(BplibInst.BundleStorage.InsertBatchSize, BPLIB_STOR_INSERTBATCHSIZE - 1);
-
-    /* Store the bundle that triggers the batch */
-    UtAssert_INT32_EQ(BPLib_STOR_StoreBundle(&BplibInst, &Bundle), BPLIB_SUCCESS);
-    UtAssert_INT32_EQ(BplibInst.BundleStorage.InsertBatchSize, 0);
-
+    /* A retransmission has the same identity and bytes but owns a distinct
+     * allocation. Commit the original before replay for every batch size. */
+    BPLib_STOR_Test_CreateTestBundle(&first, 0);
+    BPLib_STOR_Test_CreateTestBundle(&replay, 0);
+    UtAssert_INT32_EQ(BPLib_STOR_StoreBundle(&BplibInst, &first), BPLIB_SUCCESS);
+    UtAssert_INT32_EQ(BPLib_STOR_FlushPending(&BplibInst), BPLIB_SUCCESS);
+    UtAssert_STUB_COUNT(BPLib_EM_SendEvent, 0);
+    UtAssert_INT32_EQ(BPLib_STOR_StoreBundle(&BplibInst, &replay), BPLIB_SUCCESS);
+    UtAssert_INT32_EQ(BPLib_STOR_FlushPending(&BplibInst), BPLIB_SUCCESS);
     UtAssert_STUB_COUNT(BPLib_EM_SendEvent, 1);
     UtAssert_INT32_EQ(context_BPLib_EM_SendEvent[0].EventID, BPLIB_STOR_DUPL_DBG_EID);
-    UtAssert_STRINGBUF_EQ("Ignored %ld duplicate bundles in store batch.", BPLIB_EM_EXPANDED_EVENT_SIZE, 
-                            context_BPLib_EM_SendEvent[0].Spec, BPLIB_EM_EXPANDED_EVENT_SIZE);
-
-    /* Ensure the bundle was freed from memory after being stored */
-    UtAssert_STUB_COUNT(BPLib_MEM_BundleFree, BPLIB_STOR_INSERTBATCHSIZE);
-
-    /* Ensure batch size was reset */
+    UtAssert_STRINGBUF_EQ("Ignored %ld duplicate bundles in store batch.", BPLIB_EM_EXPANDED_EVENT_SIZE,
+                           context_BPLib_EM_SendEvent[0].Spec, BPLIB_EM_EXPANDED_EVENT_SIZE);
+    UtAssert_INT32_EQ(BplibInst.BundleStorage.BundleCountStored, 1);
     UtAssert_INT32_EQ(BplibInst.BundleStorage.InsertBatchSize, 0);
-
-    /* Free the test bundle (for most test cases this is done in utils.c) */
-    BPLib_STOR_Test_FreeTestBundle(&Bundle);
+    UtAssert_STUB_COUNT(BPLib_MEM_BundleFree, 2);
+    BPLib_STOR_Test_FreeTestBundle(&first);
+    BPLib_STOR_Test_FreeTestBundle(&replay);
 }
 
 void Test_BPLib_SQL_StoreMetadata_ValidCreateTimeValidDtnTime(void)
