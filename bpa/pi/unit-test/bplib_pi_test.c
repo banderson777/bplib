@@ -664,6 +664,27 @@ void Test_BPLib_PI_Ingress_Nominal(void)
     UtAssert_EQ(uint64_t, BplibInst.ChanCtxt[ChanId].SequenceNum, 1);
 }
 
+static void CheckNoWait(void *UserObj, UT_EntryKey_t FuncKey, const UT_StubContext_t *Context)
+{
+    (void)UserObj;
+    (void)FuncKey;
+    UtAssert_INT32_EQ(UT_Hook_GetArgValueByName(Context, "TimeoutMs", int), QM_NO_WAIT);
+}
+
+void Test_BPLib_PI_TryIngress_FullQueue(void)
+{
+    uint8_t Adu[] = {1};
+    BPLib_Bundle_t Bundle = {0};
+
+    UT_SetDeferredRetcode(UT_KEY(BPLib_MEM_BundleAlloc), 1, (UT_IntReturn_t)&Bundle);
+    UT_SetHandlerFunction(UT_KEY(BPLib_QM_CreateJob), CheckNoWait, NULL);
+    UT_SetDeferredRetcode(UT_KEY(BPLib_QM_CreateJob), 1, BPLIB_QM_PUSH_ERROR);
+
+    UtAssert_INT32_EQ(BPLib_PI_TryIngress(&BplibInst, 0, Adu, sizeof(Adu)), BPLIB_QM_PUSH_ERROR);
+    UtAssert_STUB_COUNT(BPLib_QM_CreateJob, 1);
+    UtAssert_STUB_COUNT(BPLib_MEM_BundleFree, 1);
+}
+
 /* Test nominal ingress function when the sequence number gets reset */
 void Test_BPLib_PI_Ingress_ResetSequence(void)
 {
@@ -919,6 +940,7 @@ void TestBplibPi_Register(void)
     ADD_TEST(Test_BPLib_PI_ValidateConfigs_ZeroBlkNum);
 
     ADD_TEST(Test_BPLib_PI_Ingress_Nominal);
+    ADD_TEST(Test_BPLib_PI_TryIngress_FullQueue);
     ADD_TEST(Test_BPLib_PI_Ingress_ResetSequence);
     ADD_TEST(Test_BPLib_PI_Ingress_Null);
     ADD_TEST(Test_BPLib_PI_Ingress_BadChanId);

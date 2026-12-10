@@ -412,8 +412,8 @@ BPLib_Status_t BPLib_PI_ValidateConfigs(void *TblData)
 }
 
 /* Ingress an ADU */
-BPLib_Status_t BPLib_PI_Ingress(BPLib_Instance_t* Inst, uint32_t ChanId, 
-                                                            void *AduPtr, size_t AduSize)
+static BPLib_Status_t IngressAdu(BPLib_Instance_t *Inst, uint32_t ChanId,
+                                 void *AduPtr, size_t AduSize, int QueueTimeout)
 {
     BPLib_Bundle_t *NewBundle;
     BPLib_PI_Config_t *CurrCanonConfig;
@@ -514,7 +514,7 @@ BPLib_Status_t BPLib_PI_Ingress(BPLib_Instance_t* Inst, uint32_t ChanId,
         (void) BPLib_EBP_InitializeExtensionBlocks(Inst, NewBundle, ChanId);
 
         Status = BPLib_QM_CreateJob(Inst, NewBundle, CHANNEL_IN_PI_TO_EBP, 
-                                                BPLIB_QM_PRIORITY_NORMAL, QM_WAIT_FOREVER);
+                                                BPLIB_QM_PRIORITY_NORMAL, QueueTimeout);
     }
 
     if (Status == BPLIB_SUCCESS)
@@ -533,6 +533,18 @@ BPLib_Status_t BPLib_PI_Ingress(BPLib_Instance_t* Inst, uint32_t ChanId,
     }
 
     return Status;
+}
+
+BPLib_Status_t BPLib_PI_Ingress(BPLib_Instance_t *Inst, uint32_t ChanId,
+                               void *AduPtr, size_t AduSize)
+{
+    return IngressAdu(Inst, ChanId, AduPtr, AduSize, QM_WAIT_FOREVER);
+}
+
+BPLib_Status_t BPLib_PI_TryIngress(BPLib_Instance_t *Inst, uint32_t ChanId,
+                                  void *AduPtr, size_t AduSize)
+{
+    return IngressAdu(Inst, ChanId, AduPtr, AduSize, QM_NO_WAIT);
 }
 
 /* Egress an ADU */

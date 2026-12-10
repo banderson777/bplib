@@ -213,6 +213,12 @@ BPLib_Status_t BPLib_PI_ValidateConfigs(void *TblData);
 BPLib_Status_t BPLib_PI_Ingress(BPLib_Instance_t *Inst, uint32_t ChanId, 
                                                         void *AduPtr, size_t AduSize);
 
+/** Submit an ADU without waiting for worker queue space. On failure the
+ * caller may retry the same ADU after the worker has made progress.
+ */
+BPLib_Status_t BPLib_PI_TryIngress(BPLib_Instance_t *Inst, uint32_t ChanId,
+                                  void *AduPtr, size_t AduSize);
+
 /**
  * \brief Bundle Egress
  *

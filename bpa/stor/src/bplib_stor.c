@@ -421,21 +421,6 @@ BPLib_Status_t BPLib_STOR_EgressForID(BPLib_Instance_t* Inst, uint32_t EgressID,
         return BPLIB_STOR_PARAM_ERR;
     }
 
-    if (BPLib_QM_IsIngressIdle(Inst) == false || Inst->BundleStorage.BundleCountNotEgressed == 0)
-    {
-        /* 
-        ** Avoid searching the DB if the unsorted jobs queue (which is the ingress queue) isn't empty.
-        ** Note: this is a pretty critical performance optimization that allows bplib
-        ** to use all of its CPU resources for ingress.
-        ** We also skip searching the DB if we already know that there are no bundles
-        ** remaining in storage that have not been egressed
-        */
-
-        *NumEgressed = 0;
-
-        return BPLIB_SUCCESS;
-    }
-
     /* Determine which channel or contact's batch we're examining */
     CacheInst = &Inst->BundleStorage;
 
@@ -459,6 +444,19 @@ BPLib_Status_t BPLib_STOR_EgressForID(BPLib_Instance_t* Inst, uint32_t EgressID,
     }
 
     pthread_mutex_lock(&CacheInst->lock);
+
+    /* Waiting for an idle ingress queue here used to starve forwarding:
+     * sustained arrivals could keep even overdue custody retries in SQLite
+     * for an entire contact. Poll storage independently of ingress. The load
+     * batch size and available egress queue slots bound the work per poll.
+     * Check the count and batch under the same lock. An existing batch can
+     * still need processing or finalization when the stored count hits zero. */
+    if (CacheInst->BundleCountNotEgressed == 0 && BPLib_STOR_LoadBatch_IsEmpty(LoadBatch))
+    {
+        pthread_mutex_unlock(&CacheInst->lock);
+        *NumEgressed = 0;
+        return BPLIB_SUCCESS;
+    }
 
     /* If the load batch is empty, try to read more from storage */
     if (BPLib_STOR_LoadBatch_IsEmpty(LoadBatch))
