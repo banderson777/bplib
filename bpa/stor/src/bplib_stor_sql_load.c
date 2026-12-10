@@ -25,6 +25,7 @@
 #include "bplib_inst.h"
 #include "bplib_cbor.h"
 #include "bplib_nc.h"
+#include <stddef.h>
 #include <stdlib.h>
 
 #include <stdio.h>
@@ -483,6 +484,14 @@ SQL_Status_t BPLib_SQL_LoadBundleImpl(BPLib_Instance_t* Inst, int64_t BundleRowI
     int64_t            BlobRowId;
     size_t             ChunkSize;
     size_t             LoadedBytes = sizeof(BPLib_BBlocks_t);
+    /* Same-ABI raw snapshots from the five-slot build have the same primary,
+     * first five extensions, payload header and pointer marker. Only the
+     * offset of the trailing payload fields changed. Wire-format rows bypass
+     * this legacy loader entirely. */
+    const size_t OldPrefix = offsetof(BPLib_BBlocks_t, ExtBlocks[5]);
+    const size_t NewPrefix = offsetof(BPLib_BBlocks_t, PayloadHeader);
+    const size_t TailBytes = sizeof(BPLib_BBlocks_t) - NewPrefix;
+
     BPLib_MEM_Block_t* BundleHead;
     BPLib_MEM_Block_t* CurrBlock;
     BPLib_MEM_Block_t* NextBlock;
@@ -524,9 +533,9 @@ SQL_Status_t BPLib_SQL_LoadBundleImpl(BPLib_Instance_t* Inst, int64_t BundleRowI
                 break;
             }
 
-            /* Ensure the metadata size exactly matches bblocks_t size. Otherwise, don't bother loading it */
+            /* Accept only the two known native metadata layouts. */
             ChunkSize = sqlite3_blob_bytes(blob);
-            if (ChunkSize != sizeof(BPLib_BBlocks_t))
+            if (ChunkSize != sizeof(BPLib_BBlocks_t) && ChunkSize != OldPrefix + TailBytes)
             {
                 fprintf(stderr, "Expected to read metadata chunk and got wrong size %lu != %lu\n",
                         ChunkSize, sizeof(BPLib_BBlocks_t));
@@ -556,21 +565,33 @@ SQL_Status_t BPLib_SQL_LoadBundleImpl(BPLib_Instance_t* Inst, int64_t BundleRowI
             if (sqlite3_column_type(FindBlobStmt, 1) != SQLITE_INTEGER ||
                 sqlite3_column_type(FindBlobStmt, 2) != SQLITE_INTEGER ||
                 sqlite3_column_type(FindBlobStmt, 3) != SQLITE_INTEGER ||
-                StoredBytes < 0 || (uint64_t)StoredBytes > SIZE_MAX ||
+                StoredBytes < (sqlite3_int64)ChunkSize ||
+                (uint64_t)StoredBytes > SIZE_MAX - (sizeof(BPLib_BBlocks_t) - ChunkSize) ||
                 (Custodial != 0 && Custodial != 1) || Trigger < 0 || Trigger > UINT32_MAX)
             {
                 SQLStatus = SQLITE_CORRUPT;
                 sqlite3_blob_close(blob);
                 break;
             }
-            RetBundle->Meta.TotalBytes = (size_t)StoredBytes;
+            RetBundle->Meta.TotalBytes = (size_t)StoredBytes + (sizeof(BPLib_BBlocks_t) - ChunkSize);
             RetBundle->Meta.IsCustodial = Custodial != 0;
             RetBundle->Meta.RetransmitTime = (uint32_t)Trigger;
             RetBundle->Meta.IngressID = UINT32_MAX;
             RetBundle->Meta.EgressID = UINT32_MAX;
 
-            /* Load the metadata directly into the mempool block */
-            SQLStatus = sqlite3_blob_read(blob, (void*)&(BundleHead->user_data.Bundle.blocks), ChunkSize, 0);
+            if (ChunkSize == sizeof(BPLib_BBlocks_t))
+            {
+                SQLStatus = sqlite3_blob_read(blob, &RetBundle->blocks, ChunkSize, 0);
+            }
+            else
+            {
+                SQLStatus = sqlite3_blob_read(blob, &RetBundle->blocks, OldPrefix, 0);
+                if (SQLStatus == SQLITE_OK)
+                {
+                    SQLStatus = sqlite3_blob_read(blob, (unsigned char *)&RetBundle->blocks + NewPrefix,
+                                                  TailBytes, OldPrefix);
+                }
+            }
             if (SQLStatus != SQLITE_OK)
             {
                 fprintf(stderr, "sqlite3_blob_read failed: %s\n", sqlite3_errmsg(db));
@@ -584,7 +605,7 @@ SQL_Status_t BPLib_SQL_LoadBundleImpl(BPLib_Instance_t* Inst, int64_t BundleRowI
 
             /* Load succeeded */
             CurrBlock = BundleHead;
-            CurrBlock->used_len = ChunkSize;
+            CurrBlock->used_len = sizeof(BPLib_BBlocks_t);
         }
         else
         { /* We're loading part of the blob */

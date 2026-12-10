@@ -76,3 +76,11 @@ A generic negative CCS custody disposition (−1), including a downstream
 storage refusal, preserves the retained bundle's existing egress retry deadline.
 The contact configuration supplies the interval. Repeated refusals leave that
 deadline intact. A positive custody signal or expiration ends retry eligibility.
+
+The native HDTN custody profile needs six extension headers: Previous Node,
+Age, BIB, separate payload and BIB BCBs, and CTEB. The decoder keeps a separate
+payload slot and bounds-checks the next extension. Rebuild all consumers of
+the in-memory bundle structure together. Portable SQLite records use wire data.
+The legacy loader translates same-ABI five-slot metadata on read, preserves the
+payload header and adjusts the in-memory byte count for the larger structure.
+See the integration repository's `docs/hdtn-ground.md` for the five-node test.
