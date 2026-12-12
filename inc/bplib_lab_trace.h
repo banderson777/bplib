@@ -46,7 +46,9 @@ static inline void lab_event(const char *kind, const char *format, ...)
         va_end(args);
         if (n >= 0 && (size_t)n < sizeof(line)-(size_t)prefix-1) {
             line[prefix+n] = '\n';
-            (void)write(STDERR_FILENO, line, (size_t)(prefix+n+1));
+            /* One best-effort write. A short trace must never stall the mission on retry. */
+            ssize_t written = write(STDERR_FILENO, line, (size_t)(prefix+n+1));
+            (void)written;
         }
     }
     errno = saved;

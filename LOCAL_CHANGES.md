@@ -93,3 +93,10 @@ the in-memory bundle structure together. Portable SQLite records use wire data.
 The legacy loader translates same-ABI five-slot metadata on read, preserves the
 payload header and adjusts the in-memory byte count for the larger structure.
 See the integration repository's `docs/hdtn-ground.md` for the five-node test.
+
+## Native custody contact tracing
+
+The opt-in BPLIB_LUNAR_TRACE probe in `inc/bplib_lab_trace.h` consumes the
+return value of its single diagnostic write so optimized, fortified builds
+pass warnings-as-errors. A short diagnostic is never retried on a mission
+worker. The probe restores errno and does not change the custody state.
