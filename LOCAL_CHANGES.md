@@ -10,6 +10,15 @@ manifest identify local work; commit history records the exact changes. Detailed
 fix reviews, regression tests and validation evidence live in the main integration
 repository's docs/ directory. This branch supports the native integration lab.
 
+## Custody collections from mixed peers
+
+The CCS decoder accepts a bounded collection of numeric sequence triples under
+each disposition and the original direct triple. It rejects contradictory
+sequence claims before publishing a count. Empty legacy maps remain harmless
+during recovery. The C sender flushes its current signal before recording an
+opposite disposition for the same sequence. Outgoing triples stay compatible
+with legacy readers. See the integration storage CCS parser and sender tests.
+
 ## Orbital contact queue diagnostics
 
 The instrumented Linux mission can select one contact queue per process. The probe records when the producer offers a bundle to that queue, when the queue accepts it, and when the worker removes it. Identity and depth are captured under the queue lock while the bundle is owned. Ordinary builds omit the probes and retain the same queue layout.
