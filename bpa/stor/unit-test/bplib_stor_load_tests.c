@@ -54,17 +54,7 @@ void Test_BPLib_STOR_EgressForID_NominalChan(void)
     /* Select a filter for the DestEID range matching the test bundle */
     BplibInst.ChanCtxt[EgressID].Config.LocalServiceNumber = 1;
     
-    /* Verify Egress Success and Egress Count remains 0 */
-    UtAssert_INT32_EQ(BPLib_STOR_EgressForID(&BplibInst, EgressID, true, &NumEgressed), BPLIB_SUCCESS);
-    UtAssert_INT32_EQ(NumEgressed, 0);
-    UtAssert_STUB_COUNT(BPLib_QM_WaitQueueTryPush, 0);
-
-    /* Verify bundle is in the batch */
-    UtAssert_INT32_EQ(BplibInst.BundleStorage.ChannelLoadBatches[EgressID].Size, 1);
-
-    /** Step 2: Push the egress batch into QM **/
-
-    /* Call Egress Again, this time it should be egressed because there was a batch loaded */
+    /* One wake selects, enqueues and marks the batch. */
     UtAssert_INT32_EQ(BPLib_STOR_EgressForID(&BplibInst, EgressID, true, &NumEgressed), BPLIB_SUCCESS);
     UtAssert_INT32_EQ(NumEgressed, 1);
 
@@ -84,7 +74,8 @@ void Test_BPLib_STOR_EgressForID_NominalChan(void)
     UtAssert_StrCmp((char*)LoadedBundle->blob->user_data.BigData, "CBOR Blob", "Blob Comparison: %s == %s",
         (char*)LoadedBundle->blob->user_data.BigData, "CBOR Blob");
 
-    /** Step 3: Verify batch was reset as a result of being consumed **/
+    UtAssert_INT32_EQ(BplibInst.BundleStorage.ChannelLoadBatches[EgressID].Size, 0);
+    /* A second wake must not enqueue the same row. */
     UtAssert_INT32_EQ(BPLib_STOR_EgressForID(&BplibInst, EgressID, true, &NumEgressed), BPLIB_SUCCESS);
     UtAssert_INT32_EQ(NumEgressed, 0);
     /* This check ensures LoadBatch_Reset was called */
@@ -106,17 +97,7 @@ void Test_BPLib_STOR_EgressForID_NominalCont(void)
     BplibInst.ContCtxt[EgressID].Config.DestEIDs[0].MaxService = 1;
     BplibInst.ContCtxt[EgressID].Config.DestEIDs[0].MinService = 1;
     
-    /* Verify Egress Success and Egress Count remains 0 */
-    UtAssert_INT32_EQ(BPLib_STOR_EgressForID(&BplibInst, EgressID, false, &NumEgressed), BPLIB_SUCCESS);
-    UtAssert_INT32_EQ(NumEgressed, 0);
-    UtAssert_STUB_COUNT(BPLib_QM_WaitQueueTryPush, 0);
-
-    /* Verify bundle is in the batch */
-    UtAssert_INT32_EQ(BplibInst.BundleStorage.ContactLoadBatches[EgressID].Size, 1);
-
-    /** Step 2: Push the egress batch into QM **/
-
-    /* Call Egress Again, this time it should be egressed because there was a batch loaded */
+    /* One wake selects, enqueues and marks the batch. */
     UtAssert_INT32_EQ(BPLib_STOR_EgressForID(&BplibInst, EgressID, false, &NumEgressed), BPLIB_SUCCESS);
     UtAssert_INT32_EQ(NumEgressed, 1);
 
@@ -136,7 +117,8 @@ void Test_BPLib_STOR_EgressForID_NominalCont(void)
     UtAssert_StrCmp((char*)LoadedBundle->blob->user_data.BigData, "CBOR Blob", "Blob Comparison: %s == %s",
         (char*)LoadedBundle->blob->user_data.BigData, "CBOR Blob");
 
-    /** Step 3: Verify batch was reset as a result of being consumed **/
+    UtAssert_INT32_EQ(BplibInst.BundleStorage.ContactLoadBatches[EgressID].Size, 0);
+    /* A second wake must not enqueue the same row. */
     UtAssert_INT32_EQ(BPLib_STOR_EgressForID(&BplibInst, EgressID, false, &NumEgressed), BPLIB_SUCCESS);
     UtAssert_INT32_EQ(NumEgressed, 0);
     /* This check ensures LoadBatch_Reset was called */
@@ -159,23 +141,12 @@ void Test_BPLib_STOR_EgressForID_WaitQueuePushFail(void)
     BplibInst.ContCtxt[EgressID].Config.DestEIDs[0].MaxService = 1;
     BplibInst.ContCtxt[EgressID].Config.DestEIDs[0].MinService = 1;
     
-    /* Verify Egress Success and Egress Count remains 0 */
+    /* Rejected queue pushes leave the same row unread for the next wake. */
     UtAssert_INT32_EQ(BPLib_STOR_EgressForID(&BplibInst, EgressID, false, &NumEgressed), BPLIB_SUCCESS);
     UtAssert_INT32_EQ(NumEgressed, 0);
-    UtAssert_STUB_COUNT(BPLib_QM_WaitQueueTryPush, 0);
-
-    /* Verify bundle is in the batch */
-    UtAssert_INT32_EQ(BplibInst.BundleStorage.ContactLoadBatches[EgressID].Size, 1);
-
-    /** Step 2: Push the egress batch into QM, this should fail. **/
-
-    /* Call Egress Again, this time it should be egressed because there was a batch loaded */
-    UtAssert_INT32_EQ(BPLib_STOR_EgressForID(&BplibInst, EgressID, false, &NumEgressed), BPLIB_SUCCESS);
-    UtAssert_INT32_EQ(NumEgressed, 0);
-
-    /* Ensure bundle egressed to channel */
     UtAssert_STUB_COUNT(BPLib_QM_WaitQueueTryPush, 1);
-
+    UtAssert_INT32_EQ(BplibInst.BundleStorage.ContactLoadBatches[EgressID].Size, 1);
+    UtAssert_INT32_EQ(BplibInst.BundleStorage.ContactLoadBatches[EgressID].ReadIndex, 0);
     /* Verify bundlefree was called (Why this is 2: The test fixture calls Free once during store()) */
     UtAssert_STUB_COUNT(BPLib_MEM_BundleFree, 1 + 1);
 }

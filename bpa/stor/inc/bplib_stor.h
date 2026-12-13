@@ -272,6 +272,9 @@ BPLib_Status_t BPLib_STOR_EgressForID(BPLib_Instance_t* Inst, uint32_t EgressID,
  */
 BPLib_Status_t BPLib_STOR_GarbageCollect(BPLib_Instance_t* Inst);
 
+/** Reclaim one indexed batch of released rows without scanning for expiration. */
+BPLib_Status_t BPLib_STOR_ReclaimReleased(BPLib_Instance_t* Inst);
+
 /**
  * \brief Update values in the STOR housekeeping packet with values of the
  *        BPLib_Instance_t representing the current iteration of FSW
@@ -312,6 +315,9 @@ BPLib_Status_t BPLib_STOR_Cleanup(BPLib_Instance_t* Inst);
  *  \return void
  */
 void BPLib_STOR_UpdateCustodialBundles(BPLib_Instance_t* Inst);
+
+/** Commit a caller-owned custody batch synchronously under the storage lock. */
+BPLib_Status_t BPLib_STOR_CommitCustodyBatch(BPLib_Instance_t *Inst, BPLib_STOR_CtUpdateBatch_t *Batch);
 
 /**
  * \brief Add a bundle operation to the custodial update batch

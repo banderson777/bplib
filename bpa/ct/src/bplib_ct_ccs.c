@@ -157,6 +157,13 @@ BPLib_Status_t BPLib_CT_AddToOpenCcs(BPLib_Instance_t *Instance, size_t OpenCcsI
         Open->ContactId = ContactId;
         Open->MaxSize = Instance->ContCtxt[ContactId].Config.CSSizeTrigger;
         Open->MaxTime = Instance->ContCtxt[ContactId].Config.CSTimeTrigger;
+        /* Reserve time for forwarding, polling and the return trip before
+         * a peer with the same retry interval retransmits the whole window. */
+        uint32_t RetryMs = Instance->ContCtxt[ContactId].Config.RetransmitTimeout;
+        if (RetryMs != 0 && Open->MaxTime > RetryMs / 4)
+        {
+            Open->MaxTime = RetryMs / 4;
+        }
     }
     BPLib_CT_BundleSeqCollection_t *Collection = &Open->BundleSeqCollections[Index];
     BPLib_Status_t Status = BPLib_CT_InsertSequence(Collection, CtebPtr->BundleSeqNum, &Open->Size);
@@ -259,6 +266,36 @@ void BPLib_CT_BuildAndSendOpenCcs_Impl(BPLib_Instance_t* Instance, BPLib_CT_Open
     return;
 }
 
+/* Called with the CT lock held. Never hold it across SQLite work or
+ * retain entry pointers across unlock. Publish transfers only after commit. */
+static BPLib_Status_t BPLib_CT_CommitAccepted(BPLib_Instance_t *Inst, uint64_t SeqId,
+                                             BPLib_STOR_CtUpdateBatch_t *Batch, const uint64_t *Sequences)
+{
+    pthread_mutex_unlock(&Inst->Ct.Lock);
+    BPLib_Status_t Status = BPLib_STOR_CommitCustodyBatch(Inst, Batch);
+    pthread_mutex_lock(&Inst->Ct.Lock);
+    if (Status != BPLIB_SUCCESS) return Status;
+
+    for (size_t i = 0; i < Batch->Size; ++i)
+    {
+        BPLib_CT_DbEntry_t *Entry = NULL;
+        uint32_t Id = Batch->BundleIDs[i];
+        BPLAB("release_committed", "id=%u sid=%llu seq=%llu", (unsigned)Id,
+              (unsigned long long)SeqId, (unsigned long long)Sequences[i]);
+        if (BPLib_CT_GetEntryFromCtdbWithSeq(&Inst->Ct, SeqId, Sequences[i], &Entry) == BPLIB_SUCCESS &&
+            Entry != NULL && Entry->BundleId == Id && Entry->State != BPLib_CT_Transferred)
+        {
+            if (Entry->State != BPLib_CT_Initialized) Inst->Ct.BundleCountInCustody--;
+            Entry->State = BPLib_CT_Transferred;
+            BPLAB("release", "id=%u sid=%llu seq=%llu", (unsigned)Id,
+                  (unsigned long long)SeqId, (unsigned long long)Sequences[i]);
+        }
+    }
+    BPLib_AS_Increment(BPLIB_EID_INSTANCE, BUNDLE_COUNT_CUSTODY_TRANSFERRED, Batch->Size);
+    Batch->Size = 0;
+    return BPLIB_SUCCESS;
+}
+
 /** Walk the bounded included and excluded ranges and queue storage actions. Drop the custody
  * mutex around storage calls, then look up an accepted entry again before changing its state. */
 BPLib_Status_t BPLib_CT_ProcessBundleSeqCollection(BPLib_Instance_t *Inst,
@@ -271,6 +308,8 @@ BPLib_Status_t BPLib_CT_ProcessBundleSeqCollection(BPLib_Instance_t *Inst,
     BPLib_Status_t Status = BPLIB_SUCCESS;
     BPLib_CT_DbEntry_t *DbEntry = NULL;
     bool NotFoundErr = false;
+    BPLib_STOR_CtUpdateBatch_t Accepted = {0};
+    uint64_t Sequences[BPLIB_STOR_CT_BATCH_SIZE];
     uint32_t BundleId;
 
     if (Inst == NULL || SeqCollection == NULL) return BPLIB_NULL_PTR_ERROR;
@@ -332,28 +371,14 @@ BPLib_Status_t BPLib_CT_ProcessBundleSeqCollection(BPLib_Instance_t *Inst,
                 /* Positive disposition code indicates custody was accepted */
                 if (SeqCollection->DispositionCode > 0)
                 {
-                    /* Storage must own the request before custody is transferred. */
-                    pthread_mutex_unlock(&Inst->Ct.Lock);
-                    Status = BPLib_STOR_AddToCustodialUpdateBatch(Inst, BundleId, BPLIB_CT_MARK_DELETE);
-                    pthread_mutex_lock(&Inst->Ct.Lock);
-                    if (Status != BPLIB_SUCCESS) goto finish;
-                    /* The storage transaction has committed, even if a concurrent
-                     * collector already removed the entry from the in-memory CTDB. */
-                    BPLAB("release_committed", "id=%u sid=%llu seq=%llu", (unsigned)BundleId,
-                          (unsigned long long)SeqCollection->SeqId, (unsigned long long)NextSeqNum);
-                    /* The CT entry may have changed while its lock was released. */
-                    TempStatus = BPLib_CT_GetEntryFromCtdbWithSeq(&Inst->Ct, SeqCollection->SeqId,
-                                                               NextSeqNum, &DbEntry);
-                    if (TempStatus == BPLIB_SUCCESS && DbEntry != NULL)
+                    Sequences[Accepted.Size] = NextSeqNum;
+                    Accepted.BundleIDs[Accepted.Size] = BundleId;
+                    Accepted.Ops[Accepted.Size++] = BPLIB_CT_MARK_DELETE;
+                    if (Accepted.Size == BPLIB_STOR_CT_BATCH_SIZE)
                     {
-                        if (DbEntry->State != BPLib_CT_Initialized && DbEntry->State != BPLib_CT_Transferred)
-                            Inst->Ct.BundleCountInCustody--;
-                        DbEntry->State = BPLib_CT_Transferred;
-                        BPLAB("release", "id=%u sid=%llu seq=%llu", (unsigned)BundleId,
-                              (unsigned long long)SeqCollection->SeqId, (unsigned long long)NextSeqNum);
+                        TempStatus = BPLib_CT_CommitAccepted(Inst, SeqCollection->SeqId, &Accepted, Sequences);
+                        if (TempStatus != BPLIB_SUCCESS) { Status = TempStatus; goto finish; }
                     }
-
-                    BPLib_AS_Increment(BPLIB_EID_INSTANCE, BUNDLE_COUNT_CUSTODY_TRANSFERRED, 1);
                 }
                 /* Negative disposition code indicates custody was rejected */
                 else
@@ -386,6 +411,13 @@ BPLib_Status_t BPLib_CT_ProcessBundleSeqCollection(BPLib_Instance_t *Inst,
                 pthread_mutex_lock(&Inst->Ct.Lock);
                 if (Status != BPLIB_SUCCESS) goto finish;
             }
+        }
+
+        /* Preserve ordering relative to gaps and refusals. */
+        if (Accepted.Size != 0)
+        {
+            TempStatus = BPLib_CT_CommitAccepted(Inst, SeqCollection->SeqId, &Accepted, Sequences);
+            if (TempStatus != BPLIB_SUCCESS) { Status = TempStatus; goto finish; }
         }
 
         if (NotFoundErr)

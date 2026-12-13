@@ -486,19 +486,9 @@ BPLib_Status_t BPLib_STOR_EgressForID(BPLib_Instance_t* Inst, uint32_t EgressID,
                                 Status);
         }
     }
-    else if (BPLib_STOR_LoadBatch_IsConsumed(LoadBatch))
-    { /* All of the bundles for this batch have been egressed */
-        /* Mark the batch as egressed */
-        Status = BPLib_SQL_MarkBatchEgressed(Inst, LoadBatch, LocalDelivery);
-
-        /* Retain the consumed batch on failure so the next poll retries the
-         * database marking operation without reloading delivered bundles. */
-        if (Status == BPLIB_SUCCESS)
-        {
-            (void) BPLib_STOR_LoadBatch_Reset(LoadBatch);
-        }
-    }
-    else
+    /* Service one bounded batch per wake. A reconnect should not wait
+     * two extra wakeups for selection and durable retry bookkeeping. */
+    if (Status == BPLIB_SUCCESS && !BPLib_STOR_LoadBatch_IsConsumed(LoadBatch))
     { /* There are bundles in the current batch that need to be egressed */
         while (BPLib_STOR_LoadBatch_PeekNextID(LoadBatch, &CurrBundleID) == BPLIB_SUCCESS &&
                 !BPLib_QM_WaitQueueIsFull(EgressQueue))
@@ -525,6 +515,7 @@ BPLib_Status_t BPLib_STOR_EgressForID(BPLib_Instance_t* Inst, uint32_t EgressID,
             else if (Status == BPLIB_STOR_NO_BUNDLE_FOUND_ERR)
             {
                 /* Bundle ID belongs to a bundle that is now invalid, discard it but keep going */
+                Status = BPLIB_SUCCESS;
                 (void) BPLib_STOR_LoadBatch_AdvanceReader(LoadBatch);
             }
             else if (Status == BPLIB_STOR_NO_MEM_ERR)
@@ -541,6 +532,20 @@ BPLib_Status_t BPLib_STOR_EgressForID(BPLib_Instance_t* Inst, uint32_t EgressID,
                 /* If LoadBundle Failed, don't keep trying. */
                 break;
             }
+        }
+    }
+
+    if (Status == BPLIB_SUCCESS && !BPLib_STOR_LoadBatch_IsEmpty(LoadBatch) &&
+        BPLib_STOR_LoadBatch_IsConsumed(LoadBatch))
+    { /* All of the bundles for this batch have been egressed */
+        /* Mark the batch as egressed */
+        Status = BPLib_SQL_MarkBatchEgressed(Inst, LoadBatch, LocalDelivery);
+
+        /* Retain the consumed batch on failure so the next poll retries the
+         * database marking operation without reloading delivered bundles. */
+        if (Status == BPLIB_SUCCESS)
+        {
+            (void) BPLib_STOR_LoadBatch_Reset(LoadBatch);
         }
     }
 
@@ -584,7 +589,7 @@ bool BPLib_STOR_IsIngressEgressActive(BPLib_Instance_t* Inst)
 
 /** Retry retained custody work, discard eligible rows, and refresh storage accounting under the
  * instance lock. Return the first error rather than masking it with later success. */
-BPLib_Status_t BPLib_STOR_GarbageCollect(BPLib_Instance_t* Inst)
+static BPLib_Status_t BPLib_STOR_Collect(BPLib_Instance_t* Inst, bool FullPass)
 {
     BPLib_Status_t       Status = BPLIB_SUCCESS;
     BPLib_Status_t       FirstError = BPLIB_SUCCESS;
@@ -602,14 +607,22 @@ BPLib_Status_t BPLib_STOR_GarbageCollect(BPLib_Instance_t* Inst)
         return BPLIB_NULL_PTR_ERROR;
     }
 
-    TriggerCustodialGc = BPLib_CT_TriggerCustodialGarbageCollection(Inst);
+    TriggerCustodialGc = FullPass && BPLib_CT_TriggerCustodialGarbageCollection(Inst);
 
     CacheInst = &Inst->BundleStorage;
 
     STORAGE_LOCK(&CacheInst->lock);
 
+    /* The inter-wakeup pass only reclaims committed releases. Avoid idle
+     * SQL queries, expiration scans and retries of retained work here. */
+    if (!FullPass && CacheInst->BundleCountStored <= CacheInst->BundleCountNotEgressed)
+    {
+        pthread_mutex_unlock(&CacheInst->lock);
+        return BPLIB_SUCCESS;
+    }
+
     /* Retry retained custody work even when traffic suppresses garbage collection. */
-    if (CacheInst->CustodyUpdateBatch.Size > 0)
+    if (FullPass && CacheInst->CustodyUpdateBatch.Size > 0)
     {
         Status = BPLib_STOR_UpdateCustodialBundlesUnlocked(Inst, &CacheInst->CustodyUpdateBatch);
         if (Status != BPLIB_SUCCESS) FirstError = Status;
@@ -617,7 +630,7 @@ BPLib_Status_t BPLib_STOR_GarbageCollect(BPLib_Instance_t* Inst)
 
 
     bool scan_expired = TriggerCustodialGc ||
-        (!BPLib_STOR_IsIngressEgressActive(Inst) && CacheInst->BundleCountStored != 0);
+        (FullPass && !BPLib_STOR_IsIngressEgressActive(Inst) && CacheInst->BundleCountStored != 0);
     if (scan_expired)
     {
         /* 
@@ -721,6 +734,16 @@ BPLib_Status_t BPLib_STOR_GarbageCollect(BPLib_Instance_t* Inst)
     return FirstError;
 }
 
+BPLib_Status_t BPLib_STOR_GarbageCollect(BPLib_Instance_t* Inst)
+{
+    return BPLib_STOR_Collect(Inst, true);
+}
+
+BPLib_Status_t BPLib_STOR_ReclaimReleased(BPLib_Instance_t* Inst)
+{
+    return BPLib_STOR_Collect(Inst, false);
+}
+
 void BPLib_STOR_UpdateHkPkt(BPLib_Instance_t* Inst)
 {
     /* Update total storage size */
@@ -782,6 +805,15 @@ BPLib_Status_t BPLib_STOR_AddToCustodialUpdateBatch(BPLib_Instance_t *Inst, uint
     BPLib_Status_t Status = BPLib_SQL_UpdateCustodialBundles(Inst, &Batch);
     BPLAB("db_custody", "id=%u op=%d ns=%llu rc=%d", (unsigned)BundleId, (int)Op,
           (unsigned long long)(lab_clock()-start_sql), (int)Status);
+    pthread_mutex_unlock(&Inst->BundleStorage.lock);
+    return Status;
+}
+
+BPLib_Status_t BPLib_STOR_CommitCustodyBatch(BPLib_Instance_t *Inst, BPLib_STOR_CtUpdateBatch_t *Batch)
+{
+    if (Inst == NULL || Batch == NULL) return BPLIB_NULL_PTR_ERROR;
+    STORAGE_LOCK(&Inst->BundleStorage.lock);
+    BPLib_Status_t Status = BPLib_SQL_UpdateCustodialBundles(Inst, Batch);
     pthread_mutex_unlock(&Inst->BundleStorage.lock);
     return Status;
 }

@@ -24,6 +24,7 @@
  */
 
 #include "bplib_ct_test_utils.h"
+#include "bplib_stor.h"
 #include "bplib_arp.h"
 #include "bplib_nc.h"
 
@@ -516,7 +517,7 @@ void Test_BPLib_CT_ProcessCcs_BufErr(void)
 void Test_BPLib_CT_SignalCustody_Accept(void)
 {
     BPLib_Bundle_t Bundle;
-    BPLib_CT_DbEntry_t ExistingDbEntry;
+    BPLib_CT_DbEntry_t ExistingDbEntry = {.State = BPLib_CT_Initialized};
 
     /* Set up custodial bundle */
     memset(&Bundle, 0, sizeof(BPLib_Bundle_t));
@@ -697,9 +698,13 @@ void Test_BPLib_CT_ProcessCcs_EdgeCase(void)
 
                 DbEntries[DbEntryIdx].SeqNum = CurrSeqNum + j;
                 UT_SetDeferredRetcode(UT_KEY(BPLib_RBT_SearchGeneric), RetCount, (UT_IntReturn_t) &(DbEntries[DbEntryIdx].SeqRbtLink));
-                /* Accepted entries are looked up again after the storage request. */
-                UT_SetDeferredRetcode(UT_KEY(BPLib_RBT_SearchGeneric), 1, (UT_IntReturn_t) &(DbEntries[DbEntryIdx].SeqRbtLink));
+                DbEntries[DbEntryIdx].BundleId = (uint32_t)DbEntryIdx + 1;
                 DbEntryIdx++;
+            }
+            /* Revalidate the whole included range after its synchronous commit. */
+            for (j = DbEntryIdx - Ccs.BundleSeqCollections[0].SeqRange[i]; j < DbEntryIdx; ++j)
+            {
+                UT_SetDeferredRetcode(UT_KEY(BPLib_RBT_SearchGeneric), 1, (UT_IntReturn_t)&DbEntries[j].SeqRbtLink);
             }
         }
 
@@ -709,7 +714,13 @@ void Test_BPLib_CT_ProcessCcs_EdgeCase(void)
     BplibInst.Ct.BundleCountInCustody = InitialCustodyCount;
     
     UtAssert_INT32_EQ(BPLIB_SUCCESS, BPLib_CT_ProcessCcs(&BplibInst, &Ccs));
-    UtAssert_STUB_COUNT(BPLib_AS_Increment, TransferredCount + (Ccs.BundleSeqCollections[0].SeqRangeLen / 2 + 1));
+    size_t IncludedRanges = Ccs.BundleSeqCollections[0].SeqRangeLen / 2 + 1;
+    UtAssert_STUB_COUNT(BPLib_STOR_CommitCustodyBatch, IncludedRanges);
+    UtAssert_STUB_COUNT(BPLib_AS_Increment, 2 * IncludedRanges);
+    for (i = 0; i < TransferredCount; ++i)
+    {
+        UtAssert_INT32_EQ(DbEntries[i].State, BPLib_CT_Transferred);
+    }
     UtAssert_EQ(uint32_t, BplibInst.Ct.BundleCountInCustody, InitialCustodyCount - TransferredCount);
 }
 
@@ -754,8 +765,27 @@ void Test_BPLib_CT_ProcessCcs_UnknownBundle(void)
     UtAssert_EQ(uint32_t, BplibInst.Ct.BundleCountInCustody, BPLIB_CT_DB_MAX_ENTRIES - 1);
 }
 
+void Test_BPLib_CT_AckBudget(void)
+{
+    BPLib_CustodyBlockData_t Block = {0};
+    BPLib_CT_OpenCcs_t *Open = &BplibInst.Ct.OpenCcss[0];
+    BplibInst.ContCtxt[0].Config.CSSizeTrigger = BPLIB_MINIMUM_ENCODED_CCS_LEN + 10;
+    BplibInst.ContCtxt[0].Config.CSTimeTrigger = 1000;
+    BplibInst.ContCtxt[0].Config.RetransmitTimeout = 1000;
+    BPLib_CT_ResetOpenCcs(Open);
+    UtAssert_INT32_EQ(BPLib_CT_AddToOpenCcs(&BplibInst, 0, 0, &Block, BPLib_CT_CustodyAccepted), BPLIB_SUCCESS);
+    UtAssert_EQ(uint32_t, Open->MaxTime, 250);
+    UtAssert_EQ(uint32_t, BplibInst.ContCtxt[0].Config.RetransmitTimeout, 1000);
+    BPLib_CT_ResetOpenCcs(Open);
+    BplibInst.ContCtxt[0].Config.RetransmitTimeout = 5000;
+    UtAssert_INT32_EQ(BPLib_CT_AddToOpenCcs(&BplibInst, 0, 0, &Block, BPLib_CT_CustodyAccepted), BPLIB_SUCCESS);
+    UtAssert_EQ(uint32_t, Open->MaxTime, 1000);
+    BPLib_CT_ResetOpenCcs(Open);
+}
+
 void TestBplibCt_Register(void)
 {
+    ADD_TEST(Test_BPLib_CT_AckBudget);
     ADD_TEST(Test_BPLib_CT_Init_Nominal);
     ADD_TEST(Test_BPLib_CT_Init_Null);
 

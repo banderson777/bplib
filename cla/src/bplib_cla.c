@@ -436,9 +436,18 @@ BPLib_Status_t BPLib_CLA_ContactTeardown(BPLib_Instance_t *Inst, uint32_t Contac
         return BPLIB_CLA_INCORRECT_STATE;
     }
 
-    /* Push any bundles waiting for egress back into storage */
+    /* Only noncustodial traffic may lack a durable copy. */
     while (BPLib_QM_WaitQueueTryPull(&Inst->ContactEgressJobs[ContactId], &Bundle, QM_NO_WAIT))
     {
+        /* Contact custody copies enter this queue only after durable storage.
+         * A later acknowledgment can delete the row while a retry is queued.
+         * Leave pending rows intact and never recreate released custody. */
+        if (Bundle->Meta.IsCustodial)
+        {
+            BPLib_MEM_BundleFree(&Inst->pool, Bundle);
+            continue;
+        }
+
         Status = BPLib_STOR_StoreBundle(Inst, Bundle);
 
         if (Status != BPLIB_SUCCESS)

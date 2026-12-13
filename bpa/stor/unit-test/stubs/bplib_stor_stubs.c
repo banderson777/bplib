@@ -143,6 +143,17 @@ BPLib_Status_t BPLib_STOR_GarbageCollect(BPLib_Instance_t *Inst)
     return UT_GenStub_GetReturnValue(BPLib_STOR_GarbageCollect, BPLib_Status_t);
 }
 
+BPLib_Status_t BPLib_STOR_ReclaimReleased(BPLib_Instance_t *Inst)
+{
+    UT_GenStub_SetupReturnBuffer(BPLib_STOR_ReclaimReleased, BPLib_Status_t);
+
+    UT_GenStub_AddParam(BPLib_STOR_ReclaimReleased, BPLib_Instance_t *, Inst);
+
+    UT_GenStub_Execute(BPLib_STOR_ReclaimReleased, Basic, NULL);
+
+    return UT_GenStub_GetReturnValue(BPLib_STOR_ReclaimReleased, BPLib_Status_t);
+}
+
 /*
  * ----------------------------------------------------
  * Generated stub function for BPLib_STOR_Init()
@@ -259,4 +270,13 @@ void BPLib_STOR_UpdateHkPkt(BPLib_Instance_t *Inst)
     UT_GenStub_AddParam(BPLib_STOR_UpdateHkPkt, BPLib_Instance_t *, Inst);
 
     UT_GenStub_Execute(BPLib_STOR_UpdateHkPkt, Basic, NULL);
+}
+
+BPLib_Status_t BPLib_STOR_CommitCustodyBatch(BPLib_Instance_t *Inst, BPLib_STOR_CtUpdateBatch_t *Batch)
+{
+    UT_GenStub_SetupReturnBuffer(BPLib_STOR_CommitCustodyBatch, BPLib_Status_t);
+    UT_GenStub_AddParam(BPLib_STOR_CommitCustodyBatch, BPLib_Instance_t *, Inst);
+    UT_GenStub_AddParam(BPLib_STOR_CommitCustodyBatch, BPLib_STOR_CtUpdateBatch_t *, Batch);
+    UT_GenStub_Execute(BPLib_STOR_CommitCustodyBatch, Basic, NULL);
+    return UT_GenStub_GetReturnValue(BPLib_STOR_CommitCustodyBatch, BPLib_Status_t);
 }

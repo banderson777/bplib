@@ -38,10 +38,12 @@
 
 /* SQL query strings */
 
+/* A custody signal may release a selected row before the next load poll.
+ * Recheck eligibility in both readers before allocating a retry. */
 const char* FindBlobSQL =
 "SELECT bundle_blobs.id, bundle_bytes, is_custodial, retransmit_trigger\n"
 "FROM bundle_blobs JOIN bundle_data ON bundle_data.id = bundle_blobs.bundle_row\n"
-"WHERE bundle_row = ? ORDER BY bundle_blobs.id;";
+"WHERE bundle_row = ? AND bundle_data.egress_attempted = 0 ORDER BY bundle_blobs.id;";
 
 
 const char* MarkEgressedSQL =
@@ -428,7 +430,7 @@ BPLib_Status_t BPLib_SQL_LoadBundle(BPLib_Instance_t* Inst, int64_t BundleRowID,
     sqlite3_stmt *Info = NULL;
     SQLStatus = sqlite3_prepare_v2(db,
         "SELECT r.format,r.ingress_id,r.local_bundle,r.wire_bytes,b.is_custodial,b.retransmit_trigger,b.bundle_id,r.receipt_time,r.receipt_era "
-        "FROM bundle_recovery r JOIN bundle_data b ON b.id=r.bundle_row WHERE b.id=?;",
+        "FROM bundle_recovery r JOIN bundle_data b ON b.id=r.bundle_row WHERE b.id=? AND b.egress_attempted=0;",
         -1, &Info, NULL);
     if (SQLStatus == SQLITE_OK) SQLStatus = sqlite3_bind_int64(Info, 1, BundleRowID);
     if (SQLStatus == SQLITE_OK) SQLStatus = sqlite3_step(Info);
