@@ -437,122 +437,124 @@ BPLib_Status_t BPLib_QCBOR_AdminRecordContentParserImpl(QCBORDecodeContext* ctx,
     return Status;
 }
 
-/** Decode one custody sequence collection, rejecting unsupported disposition codes and invalid
- * sequence range lengths before use by custody processing. */
-BPLib_Status_t BPLib_QCBOR_BundleSeqCollectionParserImpl(QCBORDecodeContext* ctx, BPLib_CT_BundleSeqCollection_t* Parsed, size_t* NumSeqCollections)
+/** Read one numeric [BSID, first, runs] after its array has been entered.
+ * C assigns only nonzero stream IDs. Never alias a destination-scoped EID
+ * to a numeric stream. Validate every span before any release is possible. */
+static BPLib_Status_t DecodeCcsSequence(QCBORDecodeContext *ctx,
+                                         BPLib_CT_BundleSeqCollection_t *entry)
 {
-    BPLib_Status_t Status;
-    QCBORItem      MapItem;
-    uint64_t       SeqRangeIdx;
-    size_t         DispositionIdx;
-    size_t         NumCollections;
+    QCBORItem item;
+    uint64_t span = 0;
 
+    if (BPLib_QCBOR_UInt64ParserImpl(ctx, &entry->SeqId) != BPLIB_SUCCESS || entry->SeqId == 0)
+        return BPLIB_CBOR_DEC_TYPES_BNDL_SEQ_ID_ERR;
+    if (BPLib_QCBOR_UInt64ParserImpl(ctx, &entry->FirstSeqNum) != BPLIB_SUCCESS)
+        return BPLIB_CBOR_DEC_TYPES_BNDL_SEQ_NUM_ERR;
+
+    /* A contiguous run can be a single integer. Otherwise runs alternate
+     * included and excluded positions, starting and ending with inclusion. */
+    if (QCBORDecode_PeekNext(ctx, &item) != QCBOR_SUCCESS)
+        return BPLIB_CBOR_DEC_TYPES_BNDL_SEQ_RNGE_ENTER_ERR;
+    bool array = item.uDataType == QCBOR_TYPE_ARRAY;
+    if (array && BPLib_QCBOR_EnterDefiniteArray(ctx, &item) != BPLIB_SUCCESS)
+        return BPLIB_CBOR_DEC_TYPES_BNDL_SEQ_RNGE_ENTER_ERR;
+    entry->SeqRangeLen = array ? item.val.uCount : 1;
+    if (entry->SeqRangeLen > BPLIB_CT_MAX_SEQ_RANGE_LEN || entry->SeqRangeLen % 2 == 0)
+        return BPLIB_CBOR_DEC_TYPES_BNDL_SEQ_RNGE_SIZE_ERR;
+    for (size_t i = 0; i < entry->SeqRangeLen; ++i)
+    {
+        if (BPLib_QCBOR_UInt64ParserImpl(ctx, &entry->SeqRange[i]) != BPLIB_SUCCESS ||
+            entry->SeqRange[i] == 0 || entry->SeqRange[i] > BPLIB_CT_MAX_CCS_SEQUENCE_SPAN - span)
+            return BPLIB_CBOR_DEC_TYPES_BNDL_SEQ_RNGE_ERR;
+        span += entry->SeqRange[i];
+    }
+    if (span - 1 > UINT64_MAX - entry->FirstSeqNum)
+        return BPLIB_CBOR_DEC_TYPES_BNDL_SEQ_RNGE_ERR;
+    if (array && BPLib_QCBOR_ExitArray(ctx) != BPLIB_SUCCESS)
+        return BPLIB_CBOR_DEC_TYPES_BNDL_SEQ_RNGE_EXIT_ERR;
+    return BPLIB_SUCCESS;
+}
+
+/** Check included ranges only. A gap in one set may carry another disposition.
+ * Each interval was checked for overflow in DecodeCcsSequence. */
+static bool CcsOverlap(const BPLib_CT_BundleSeqCollection_t *a,
+                       const BPLib_CT_BundleSeqCollection_t *b)
+{
+    if (a->SeqId != b->SeqId) return false;
+    uint64_t first = a->FirstSeqNum;
+    for (size_t i = 0; i < a->SeqRangeLen; i += 2)
+    {
+        uint64_t second = b->FirstSeqNum;
+        for (size_t j = 0; j < b->SeqRangeLen; j += 2)
+        {
+            if (first <= second + (b->SeqRange[j] - 1) && second <= first + (a->SeqRange[i] - 1))
+                return true;
+            if (j + 1 < b->SeqRangeLen) second += b->SeqRange[j] + b->SeqRange[j + 1];
+        }
+        if (i + 1 < a->SeqRangeLen) first += a->SeqRange[i] + a->SeqRange[i + 1];
+    }
+    return false;
+}
+
+/** Accept CCSDS 734.6-O-1 collections and the existing direct C triple.
+ * Bound the flattened count across all map keys. Publish the count only
+ * after the entire map validates so a bad tail cannot release a prefix. */
+BPLib_Status_t BPLib_QCBOR_BundleSeqCollectionParserImpl(QCBORDecodeContext *ctx,
+    BPLib_CT_BundleSeqCollection_t *Parsed, size_t *NumSeqCollections)
+{
+    QCBORItem item;
+    size_t count = 0;
     if (NumSeqCollections == NULL) return BPLIB_NULL_PTR_ERROR;
     *NumSeqCollections = 0;
-    if ((ctx == NULL) || (Parsed == NULL))
-    {
-        return BPLIB_NULL_PTR_ERROR;
-    }
-
-    /* Enter disposition codes, bundle sequence collections map */
-    Status = BPLib_QCBOR_EnterMap(ctx, &MapItem);
-    if (Status != BPLIB_SUCCESS)
-    {
+    if (ctx == NULL || Parsed == NULL) return BPLIB_NULL_PTR_ERROR;
+    if (BPLib_QCBOR_EnterMap(ctx, &item) != BPLIB_SUCCESS)
         return BPLIB_CBOR_DEC_TYPES_BNDL_SEQ_ENTER_MAP_ERR;
-    }
-
-    /* Verify allowable number of bundle sequence collections were received */
-    if (MapItem.val.uCount > BPLIB_CT_MAX_RECVD_SEQ_COLLECTIONS)
-    {
+    size_t keys = item.val.uCount;
+    /* Existing C storage images contain empty maps. They release nothing. */
+    if (keys > BPLIB_CT_MAX_RECVD_SEQ_COLLECTIONS)
         return BPLIB_CBOR_DEC_TYPES_BNDL_SEQ_MAP_SIZE_ERR;
-    }
 
-    NumCollections = MapItem.val.uCount;
-
-    for (DispositionIdx = 0; DispositionIdx < NumCollections; DispositionIdx++)
+    for (size_t k = 0; k < keys; ++k)
     {
-        Status = BPLib_QCBOR_EnterDefiniteArray(ctx, &MapItem);
-        if (Status != BPLIB_SUCCESS)
-        {
+        if (BPLib_QCBOR_EnterDefiniteArray(ctx, &item) != BPLIB_SUCCESS)
             return BPLIB_CBOR_DEC_TYPES_BNDL_SEQ_MAP_ENTR_ARR_ERR;
-        }
-
-        memset((void*) &Parsed[DispositionIdx], 0, sizeof(BPLib_CT_BundleSeqCollection_t));
-
-        /* === Set DispositionCode === */
-        if (MapItem.uLabelType != QCBOR_TYPE_INT64 || MapItem.label.int64 == 0)
+        if (item.uLabelType != QCBOR_TYPE_INT64 || item.label.int64 == 0)
             return BPLIB_CBOR_DEC_INV_DISP_CODE_ERR;
-        Parsed[DispositionIdx].DispositionCode = (BPLib_CT_DispositionCode_t) MapItem.label.int64;
-        if ((int64_t)Parsed[DispositionIdx].DispositionCode != MapItem.label.int64)
-            return BPLIB_CBOR_DEC_INV_DISP_CODE_ERR;
+        BPLib_CT_DispositionCode_t code = (BPLib_CT_DispositionCode_t)item.label.int64;
+        if ((int64_t)code != item.label.int64) return BPLIB_CBOR_DEC_INV_DISP_CODE_ERR;
+        for (size_t i = 0; i < count; ++i)
+            if (Parsed[i].DispositionCode == code) return BPLIB_CBOR_DEC_INV_DISP_CODE_ERR;
 
-        /* Disposition codes can be negative or positive but not 0 */
-        if (Parsed[DispositionIdx].DispositionCode == 0)
+        size_t length = item.val.uCount;
+        if (length == 0 || QCBORDecode_PeekNext(ctx, &item) != QCBOR_SUCCESS)
+            return BPLIB_CBOR_DEC_TYPES_BNDL_SEQ_MAP_SIZE_ERR;
+        /* A collection of three triples must not be mistaken for one triple. */
+        bool nested = item.uDataType == QCBOR_TYPE_ARRAY;
+        if (!nested && length != 3) return BPLIB_CBOR_DEC_TYPES_BNDL_SEQ_MAP_SIZE_ERR;
+        size_t entries = nested ? length : 1;
+        if (entries > BPLIB_CT_MAX_RECVD_SEQ_COLLECTIONS - count)
+            return BPLIB_CBOR_DEC_TYPES_BNDL_SEQ_MAP_SIZE_ERR;
+        for (size_t j = 0; j < entries; ++j)
         {
-            return BPLIB_CBOR_DEC_INV_DISP_CODE_ERR;
+            if (nested && (BPLib_QCBOR_EnterDefiniteArray(ctx, &item) != BPLIB_SUCCESS ||
+                           item.val.uCount != 3))
+                return BPLIB_CBOR_DEC_TYPES_BNDL_SEQ_MAP_ENTR_ARR_ERR;
+            BPLib_CT_BundleSeqCollection_t *entry = &Parsed[count];
+            memset(entry, 0, sizeof(*entry));
+            entry->DispositionCode = code;
+            BPLib_Status_t status = DecodeCcsSequence(ctx, entry);
+            if (status != BPLIB_SUCCESS) return status;
+            for (size_t i = 0; i < count; ++i)
+                if (CcsOverlap(&Parsed[i], entry)) return BPLIB_CBOR_DEC_TYPES_BNDL_SEQ_RNGE_ERR;
+            if (nested && BPLib_QCBOR_ExitArray(ctx) != BPLIB_SUCCESS)
+                return BPLIB_CBOR_DEC_TYPES_BNDL_SEQ_MAP_EXIT_ARR_ERR;
+            ++count;
         }
-
-        /* === Jam LastSeqNumAdded to an innocuous initial value === */
-        Parsed[DispositionIdx].LastSeqNumAdded = 0;
-
-        /* === Find SeqId === */
-        Status = BPLib_QCBOR_UInt64ParserImpl(ctx, &(Parsed[DispositionIdx].SeqId));
-        if (Status != BPLIB_SUCCESS)
-        {
-            return BPLIB_CBOR_DEC_TYPES_BNDL_SEQ_ID_ERR;
-        }
-
-        /* === Assign FirstSeqNum === */
-        Status = BPLib_QCBOR_UInt64ParserImpl(ctx, &(Parsed[DispositionIdx].FirstSeqNum));
-        if (Status != BPLIB_SUCCESS)
-        {
-            return BPLIB_CBOR_DEC_TYPES_BNDL_SEQ_NUM_ERR;
-        }
-
-        /* === Populate SeqRange === */
-        Status = BPLib_QCBOR_EnterDefiniteArray(ctx, &MapItem);
-        if (Status != BPLIB_SUCCESS)
-        {
-            return BPLIB_CBOR_DEC_TYPES_BNDL_SEQ_RNGE_ENTER_ERR;
-        }
-
-        Parsed[DispositionIdx].SeqRangeLen = MapItem.val.uCount;
-
-        /* Check that the length of the bundle sequence range is within bounds */
-        if (Parsed[DispositionIdx].SeqRangeLen > BPLIB_CT_MAX_SEQ_RANGE_LEN)
-        {
-            return BPLIB_CBOR_DEC_TYPES_BNDL_SEQ_RNGE_SIZE_ERR;
-        }
-
-        for (SeqRangeIdx = 0; SeqRangeIdx < Parsed[DispositionIdx].SeqRangeLen; SeqRangeIdx++)
-        {
-            Status = BPLib_QCBOR_UInt64ParserImpl(ctx, &(Parsed[DispositionIdx].SeqRange[SeqRangeIdx]));
-            if (Status != BPLIB_SUCCESS)
-            {
-                return BPLIB_CBOR_DEC_TYPES_BNDL_SEQ_RNGE_ERR;
-            }
-        }
-
-        Status = BPLib_QCBOR_ExitArray(ctx);
-        if (Status != BPLIB_SUCCESS)
-        {
-            return BPLIB_CBOR_DEC_TYPES_BNDL_SEQ_RNGE_EXIT_ERR;
-        }
-
-        Status = BPLib_QCBOR_ExitArray(ctx);
-        if (Status != BPLIB_SUCCESS)
-        {
-           return BPLIB_CBOR_DEC_TYPES_BNDL_SEQ_MAP_EXIT_ARR_ERR;
-        }
+        if (BPLib_QCBOR_ExitArray(ctx) != BPLIB_SUCCESS)
+            return BPLIB_CBOR_DEC_TYPES_BNDL_SEQ_MAP_EXIT_ARR_ERR;
     }
-
-    /* Exit the admin record map */
-    Status = BPLib_QCBOR_ExitMap(ctx);
-    if (Status != BPLIB_SUCCESS)
-    {
+    if (BPLib_QCBOR_ExitMap(ctx) != BPLIB_SUCCESS)
         return BPLIB_CBOR_DEC_TYPES_BNDL_SEQ_EXIT_MAP_ERR;
-    }
-
-    *NumSeqCollections = NumCollections;
+    *NumSeqCollections = count;
     return BPLIB_SUCCESS;
 }

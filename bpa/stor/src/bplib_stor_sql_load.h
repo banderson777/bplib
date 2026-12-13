@@ -46,8 +46,8 @@ BPLib_Status_t BPLib_SQL_MarkBatchEgressed(BPLib_Instance_t* Inst,
                             BPLib_STOR_LoadBatch_t* Batch, bool LocalDelivery);
 
 SQL_Status_t BPLib_SQL_MarkBatchEgressedImpl(BPLib_Instance_t* Inst, 
-                                    BPLib_STOR_LoadBatch_t* Batch, bool LocalDelivery,
-                                    sqlite3_stmt *MarkEgressedStmt, sqlite3_stmt *ResetRetransmitStmt);
+                                    BPLib_STOR_LoadBatch_t* Batch,
+                                    sqlite3_stmt *MarkEgressedStmt);
 
 BPLib_Status_t BPLib_SQL_LoadBundle(BPLib_Instance_t* Inst, int64_t BundleRowID,
                                     BPLib_Bundle_t** Bundle);

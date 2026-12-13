@@ -78,8 +78,10 @@ extern "C" {
 /** 
  * \brief Maximum number of extension blocks per bundle.
  */
-/* Reserve room for the four BPNode-managed blocks plus one BPSec block. */
-#define BPLIB_MAX_NUM_EXTENSION_BLOCKS          5
+/* A protected transit custody bundle can carry Previous Node, Bundle Age,
+ * CTEB, one BIB and separate BCBs for the payload and BIB. Payload storage
+ * is separate and does not consume one of these extension slots. */
+#define BPLIB_MAX_NUM_EXTENSION_BLOCKS          6
 
 /**
  * \brief Maximum number of canonical blocks per bundle

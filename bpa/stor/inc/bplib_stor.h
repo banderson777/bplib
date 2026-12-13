@@ -75,6 +75,13 @@ typedef struct
     size_t   Size;
 } BPLib_STOR_CtUpdateBatch_t;
 
+/** Reserve one eligible custody row under the caller-held storage lock.
+ * A zero ticket means another writer owns the row or it is no longer due. */
+BPLib_Status_t BPLib_STOR_ReserveEgress(BPLib_Instance_t *Inst, BPLib_Bundle_t *Bundle);
+
+/** Consume a reservation after transport completion. Never releases custody. */
+BPLib_Status_t BPLib_STOR_CompleteEgress(BPLib_Instance_t *Inst, int64_t Ticket, bool Sent);
+
 struct BPLib_BundleCache
 {
     pthread_mutex_t        lock;

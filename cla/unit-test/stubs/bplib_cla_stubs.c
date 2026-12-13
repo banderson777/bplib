@@ -187,3 +187,24 @@ BPLib_Status_t BPLib_CLA_SetContactRunState(uint32_t ContactId, BPLib_CLA_Contac
 
     return UT_GenStub_GetReturnValue(BPLib_CLA_SetContactRunState, BPLib_Status_t);
 }
+
+/** Route the legacy queue script through the new split dequeue boundary.
+ * The synthetic sender owns no real storage reservation. */
+BPLib_Status_t BPLib_CLA_EgressBegin(BPLib_Instance_t *Inst, uint32_t ContId, void *BundleOut,
+                                      size_t *Size, size_t BufLen, uint32_t Timeout, int64_t *Ticket)
+{
+    if (Ticket == NULL) return BPLIB_NULL_PTR_ERROR;
+    *Ticket = 0;
+    return BPLib_CLA_Egress(Inst, ContId, BundleOut, Size, BufLen, Timeout);
+}
+
+/** Expose the transport outcome for BPNode unit-test assertions. */
+BPLib_Status_t BPLib_CLA_EgressComplete(BPLib_Instance_t *Inst, int64_t Ticket, bool Sent)
+{
+    UT_GenStub_SetupReturnBuffer(BPLib_CLA_EgressComplete, BPLib_Status_t);
+    UT_GenStub_AddParam(BPLib_CLA_EgressComplete, BPLib_Instance_t *, Inst);
+    UT_GenStub_AddParam(BPLib_CLA_EgressComplete, int64_t, Ticket);
+    UT_GenStub_AddParam(BPLib_CLA_EgressComplete, bool, Sent);
+    UT_GenStub_Execute(BPLib_CLA_EgressComplete, Basic, NULL);
+    return UT_GenStub_GetReturnValue(BPLib_CLA_EgressComplete, BPLib_Status_t);
+}

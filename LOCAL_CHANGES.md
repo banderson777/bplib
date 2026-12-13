@@ -10,6 +10,15 @@ manifest identify local work; commit history records the exact changes. Detailed
 fix reviews, regression tests and validation evidence live in the main integration
 repository's docs/ directory. This branch supports the native integration lab.
 
+## Custody collections from mixed peers
+
+The CCS decoder accepts a bounded collection of numeric sequence triples under
+each disposition and the original direct triple. It rejects contradictory
+sequence claims before publishing a count. Empty legacy maps remain harmless
+during recovery. The C sender flushes its current signal before recording an
+opposite disposition for the same sequence. Outgoing triples stay compatible
+with legacy readers. See the integration storage CCS parser and sender tests.
+
 ## Orbital contact queue diagnostics
 
 The instrumented Linux mission can select one contact queue per process. The probe records when the producer offers a bundle to that queue, when the queue accepts it, and when the worker removes it. Identity and depth are captured under the queue lock while the bundle is owned. Ordinary builds omit the probes and retain the same queue layout.
@@ -76,3 +85,36 @@ A generic negative CCS custody disposition (−1), including a downstream
 storage refusal, preserves the retained bundle's existing egress retry deadline.
 The contact configuration supplies the interval. Repeated refusals leave that
 deadline intact. A positive custody signal or expiration ends retry eligibility.
+
+The native HDTN custody profile needs six extension headers: Previous Node,
+Age, BIB, separate payload and BIB BCBs, and CTEB. The decoder keeps a separate
+payload slot and bounds-checks the next extension. Rebuild all consumers of
+the in-memory bundle structure together. Portable SQLite records use wire data.
+The legacy loader translates same-ABI five-slot metadata on read, preserves the
+payload header and adjusts the in-memory byte count for the larger structure.
+See the integration repository's `docs/hdtn-ground.md` for the five-node test.
+
+## Native custody contact tracing
+
+The opt-in BPLIB_LUNAR_TRACE probe in `inc/bplib_lab_trace.h` consumes the
+return value of its single diagnostic write so optimized, fortified builds
+pass warnings-as-errors. A short diagnostic is never retried on a mission
+worker. The probe restores errno and does not change the custody state.
+
+### Custody timing at the transport boundary
+
+Storage initially records an eligible row with a zero retransmit timestamp.
+The connection-local SQLite TEMP table pending_egress reserves its database
+row until the send attempt finishes. The ticket is process-local, excluded
+from BP bytes and from the stored wire format. Rebuild all consumers because
+the in-memory BPLib_Bundle_t has a new field. Existing databases need no
+persistent schema change. A reopened store has no abandoned volatile claims.
+
+Transport adapters call BPLib_CLA_EgressBegin and report every successful
+dequeue once with BPLib_CLA_EgressComplete after releasing the socket lock.
+A successful send starts the full response interval. Failed sends defer
+another attempt by the lesser of 250 ms and the configured interval.
+A stale completion cannot rearm a released or stopped bundle. A batch
+finishing later cannot overwrite the individual attempt result. The legacy
+BPLib_CLA_Egress API uses buffer handoff as its only available completion
+point. Migrate adapters needing transport feedback to the paired API.

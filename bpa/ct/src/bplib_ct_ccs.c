@@ -121,6 +121,22 @@ BPLib_Status_t BPLib_CT_InsertOldSeqNumToOpenCcs(BPLib_CT_BundleSeqCollection_t 
     return BPLib_CT_InsertSequence(Collection, BundleSeqNum, CcsSizePtr);
 }
 
+/** A retried offer may change disposition before the previous signal
+ * has flushed. Keep the two responses in distinct, unambiguous maps.
+ * Subtracting the start avoids wrapping the last interval at UINT64_MAX. */
+static bool BPLib_CT_ContainsSequence(const BPLib_CT_BundleSeqCollection_t *collection,
+                                      uint64_t number)
+{
+    if (number < collection->FirstSeqNum) return false;
+    uint64_t offset = number - collection->FirstSeqNum;
+    for (size_t i = 0; i < collection->SeqRangeLen && i < BPLIB_CT_MAX_SEQ_RANGE_LEN; ++i)
+    {
+        if (offset < collection->SeqRange[i]) return i % 2 == 0;
+        offset -= collection->SeqRange[i];
+    }
+    return false;
+}
+
 /** Add one custody disposition to its open signal, splitting or flushing the signal when the
  * configured size or range limit is reached. */
 BPLib_Status_t BPLib_CT_AddToOpenCcs(BPLib_Instance_t *Instance, size_t OpenCcsIdx,
@@ -140,7 +156,8 @@ BPLib_Status_t BPLib_CT_AddToOpenCcs(BPLib_Instance_t *Instance, size_t OpenCcsI
         if (Open->BundleSeqCollections[i].SeqRangeLen != 0) Occupied = true;
     }
     if (Occupied && (Open->BundleSeqCollections[0].SeqId != CtebPtr->BundleSeqId ||
-        Open->ContactId != ContactId || !BPLib_EID_IsMatch(&Open->SourceAdminEid, &CtebPtr->BlockSrcAdminEID)))
+        Open->ContactId != ContactId || !BPLib_EID_IsMatch(&Open->SourceAdminEid, &CtebPtr->BlockSrcAdminEID) ||
+        BPLib_CT_ContainsSequence(&Open->BundleSeqCollections[1 - Index], CtebPtr->BundleSeqNum)))
     {
         BPLib_CT_BuildAndSendOpenCcs_Impl(Instance, Open);
         if (Open->InProgress) return BPLIB_CT_CUSTODY_REFUSED_ERR;
@@ -384,8 +401,8 @@ BPLib_Status_t BPLib_CT_ProcessBundleSeqCollection(BPLib_Instance_t *Inst,
                 else
                 {
                     /* A storage refusal uses the generic custody-refused disposition.
-                     * Remote egress already armed the next retry at the contact's
-                     * configured interval. Preserve that deadline: duplicate refusals
+                     * Transport completion owns the contact retry deadline.
+                     * A refusal may race completion. Duplicate refusals
                      * must neither accelerate retransmission nor postpone it forever.
                      * Storage excludes expired bundles when selecting another egress. */
                     if (SeqCollection->DispositionCode != BPLib_CT_CustodyRefused)

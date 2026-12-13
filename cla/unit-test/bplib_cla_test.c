@@ -745,6 +745,23 @@ void Test_BPLib_CLA_ContactTeardown_CustodyRetry(void)
     UtAssert_STUB_COUNT(BPLib_STOR_StoreBundle, 0);
 }
 
+void Test_BPLib_CLA_ContactTeardown_ReservedRetry(void)
+{
+    BPLib_Instance_t Inst;
+    BPLib_Bundle_t Retry = {0};
+    BPLib_Bundle_t *BundlePtr = &Retry;
+    Retry.Meta.IsCustodial = true;
+    Retry.EgressTicket = 42;
+    BPLib_CLA_ContactRunStates[0] = BPLIB_CLA_STOPPED;
+    UT_SetDataBuffer(UT_KEY(BPLib_QM_WaitQueueTryPull), &BundlePtr, sizeof(BundlePtr), false);
+    UT_SetDeferredRetcode(UT_KEY(BPLib_QM_WaitQueueTryPull), 1, true);
+
+    UtAssert_INT32_EQ(BPLib_CLA_ContactTeardown(&Inst, 0), BPLIB_SUCCESS);
+    UtAssert_STUB_COUNT(BPLib_STOR_CompleteEgress, 1);
+    UtAssert_STUB_COUNT(BPLib_MEM_BundleFree, 1);
+    UtAssert_STUB_COUNT(BPLib_STOR_StoreBundle, 0);
+}
+
 void Test_BPLib_CLA_ContactTeardown_StorErr(void)
 {
     BPLib_Status_t Status;
@@ -871,6 +888,7 @@ void TestBplibCla_Register(void)
 
     ADD_TEST(Test_BPLib_CLA_ContactTeardown_Nominal);
     ADD_TEST(Test_BPLib_CLA_ContactTeardown_CustodyRetry);
+    ADD_TEST(Test_BPLib_CLA_ContactTeardown_ReservedRetry);
     ADD_TEST(Test_BPLib_CLA_ContactTeardown_NullInst);
     ADD_TEST(Test_BPLib_CLA_ContactTeardown_InvalidContactId);
     ADD_TEST(Test_BPLib_CLA_ContactTeardown_InvalidRunState);
