@@ -376,8 +376,8 @@ BPLib_Status_t BPLib_CT_ProcessBundleSeqCollection(BPLib_Instance_t *Inst,
                 else
                 {
                     /* A storage refusal uses the generic custody-refused disposition.
-                     * Remote egress already armed the next retry at the contact's
-                     * configured interval. Preserve that deadline: duplicate refusals
+                     * Transport completion owns the contact retry deadline.
+                     * A refusal may race completion. Duplicate refusals
                      * must neither accelerate retransmission nor postpone it forever.
                      * Storage excludes expired bundles when selecting another egress. */
                     if (SeqCollection->DispositionCode != BPLib_CT_CustodyRefused)

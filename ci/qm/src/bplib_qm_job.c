@@ -27,6 +27,7 @@
 #include "bplib_ebp.h"
 #include "bplib_ct.h"
 #include "bplib_inst.h"
+#include "bplib_stor.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -101,6 +102,8 @@ static BPLib_QM_JobState_t ContactOut_CT(BPLib_Instance_t* Inst, BPLib_Bundle_t*
 
         if (Status != BPLIB_SUCCESS)
         {
+            /* No buffer reaches the CLA if CT rejects the dequeued copy. */
+            (void)BPLib_STOR_CompleteEgress(Inst, Bundle->EgressTicket, false);
             BPLib_AS_Increment(BPLIB_EID_INSTANCE, BUNDLE_COUNT_DELETED, 1);
             BPLib_AS_Increment(BPLIB_EID_INSTANCE, BUNDLE_COUNT_DISCARDED, 1);
             BPLib_MEM_BundleFree(&Inst->pool, Bundle);

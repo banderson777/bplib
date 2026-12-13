@@ -91,8 +91,26 @@ BPLib_Status_t BPLib_CLA_Ingress(BPLib_Instance_t* Inst, uint32_t ContId, const 
 BPLib_Status_t BPLib_CLA_Egress(BPLib_Instance_t* Inst, uint32_t ContId, void *BundleOut,
                                 size_t *Size, size_t BufLen, uint32_t Timeout)
 {
+    int64_t Ticket;
+    BPLib_Status_t Status = BPLib_CLA_EgressBegin(Inst, ContId, BundleOut, Size, BufLen, Timeout, &Ticket);
+    return Status == BPLIB_SUCCESS ? BPLib_CLA_EgressComplete(Inst, Ticket, true) : Status;
+}
+
+/** Pass the transport outcome to storage only after the transport lock is released. */
+BPLib_Status_t BPLib_CLA_EgressComplete(BPLib_Instance_t *Inst, int64_t Ticket, bool Sent)
+{
+    return BPLib_STOR_CompleteEgress(Inst, Ticket, Sent);
+}
+
+/** Transfer the ephemeral reservation to the sender before freeing the encoded
+ * bundle. On copy failure this function retains responsibility for cleanup. */
+BPLib_Status_t BPLib_CLA_EgressBegin(BPLib_Instance_t *Inst, uint32_t ContId, void *BundleOut,
+                                    size_t *Size, size_t BufLen, uint32_t Timeout, int64_t *Ticket)
+{
     BPLib_Status_t     Status = BPLIB_SUCCESS;
     BPLib_Bundle_t    *Bundle = NULL;
+    if (Ticket == NULL) return BPLIB_NULL_PTR_ERROR;
+    *Ticket = 0;
 
     /* Null checks */
     if ((Inst == NULL) || (BundleOut == NULL) || (Size == NULL))
@@ -115,11 +133,16 @@ BPLib_Status_t BPLib_CLA_Egress(BPLib_Instance_t* Inst, uint32_t ContId, void *B
         Status = BPLib_BI_BlobCopyOut(Bundle, BundleOut, BufLen, Size);
         if (Status == BPLIB_SUCCESS)
         {
+            *Ticket = Bundle->EgressTicket;
             BPLib_AS_Increment(BPLIB_EID_INSTANCE, BUNDLE_COUNT_FORWARDED, 1);
             BPLib_AS_IncrementRate(Inst, &BPLIB_EID_INSTANCE, BUNDLE_EGRESS_RATE_BITS_PER_SEC, *Size * BPLIB_BITS_IN_BYTE);
             BPLib_AS_IncrementRate(Inst, &BPLIB_EID_INSTANCE, BUNDLE_EGRESS_RATE_BUNDLES_PER_SEC, 1);
         }
 
+        else
+        {
+            (void)BPLib_CLA_EgressComplete(Inst, Bundle->EgressTicket, false);
+        }
         /* Free the bundle blocks */
         BPLib_MEM_BundleFree(&Inst->pool, Bundle);
     }
@@ -439,6 +462,14 @@ BPLib_Status_t BPLib_CLA_ContactTeardown(BPLib_Instance_t *Inst, uint32_t Contac
     /* Push any bundles waiting for egress back into storage */
     while (BPLib_QM_WaitQueueTryPull(&Inst->ContactEgressJobs[ContactId], &Bundle, QM_NO_WAIT))
     {
+        if (Bundle->EgressTicket != 0)
+        {
+            /* Queued custody is already durable. Reinsertion could duplicate
+             * acceptance and leave the original volatile claim outstanding. */
+            (void)BPLib_CLA_EgressComplete(Inst, Bundle->EgressTicket, false);
+            BPLib_MEM_BundleFree(&Inst->pool, Bundle);
+            continue;
+        }
         Status = BPLib_STOR_StoreBundle(Inst, Bundle);
 
         if (Status != BPLIB_SUCCESS)

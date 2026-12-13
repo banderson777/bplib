@@ -187,6 +187,8 @@ typedef struct
     BPLib_BundleMetaData_t  Meta;
     BPLib_BBlocks_t         blocks;
     struct BPLib_MEM_Block *blob;
+    /** Process-local storage reservation, never encoded or persisted in a bundle. */
+    int64_t EgressTicket;
 } BPLib_Bundle_t;
 
 #endif /* BPLIB_BBLOCKS_H */

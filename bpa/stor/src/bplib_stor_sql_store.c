@@ -154,9 +154,9 @@ SQL_Status_t BPLib_SQL_StoreMetadata(BPLib_Bundle_t* Bundle, sqlite3_stmt *Inser
     }
     else
     {
-        /* Add the retransmission timestamp into the InsertMetadataStmt variable */
-        SQLStatus = sqlite3_bind_int64(InsertMetadataStmt, 3, 
-                                (int64_t)BPLib_TIME_GetMonotonicTime() + Bundle->Meta.RetransmitTime);
+        /* Newly stored custody has never been sent. The volatile queue
+         * reservation prevents duplicate offers while the sender owns it. */
+        SQLStatus = sqlite3_bind_int64(InsertMetadataStmt, 3, 0);
     }
     if (SQLStatus != SQLITE_OK)
     {

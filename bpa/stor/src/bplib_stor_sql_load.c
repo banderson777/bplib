@@ -51,13 +51,11 @@ const char* MarkEgressedSQL =
 const char* MarkEgressedLocalSQL =
 "UPDATE bundle_data SET egress_attempted = 1 WHERE (id = ?);";
 
-const char* ResetRetransmitTriggerSQL =
-"UPDATE bundle_data SET retransmit_timestamp = retransmit_trigger + ? WHERE (id = ? AND is_custodial = 1);";
-
 const char *FindForEgressIdBaseSQL =
 "SELECT id FROM bundle_data INDEXED BY idx_egress_id WHERE (%s) AND "
             "(egress_attempted = 0 AND action_timestamp > ?) AND ((is_custodial = 0) OR "
-            "(is_custodial = 1 AND retransmit_trigger != ? AND retransmit_timestamp <= ?)) "
+            "(is_custodial = 1 AND retransmit_trigger != ? AND retransmit_timestamp <= ? "
+            "AND NOT EXISTS (SELECT 1 FROM temp.pending_egress WHERE bundle_row=bundle_data.id))) "
             "ORDER BY action_timestamp ASC LIMIT ?;";
 
 const char *FindForEgressIdLocalBaseSQL = 
@@ -282,23 +280,19 @@ BPLib_Status_t BPLib_SQL_MarkBatchEgressed(BPLib_Instance_t *Inst,
     if (Batch->Size == 0) return BPLIB_SUCCESS;
     sqlite3 *db = Inst->BundleStorage.db;
     sqlite3_stmt *MarkEgressedStmt = NULL;
-    sqlite3_stmt *ResetRetransmitStmt = NULL;
     SQL_Status_t Status = sqlite3_prepare_v2(db,
         LocalDelivery ? MarkEgressedLocalSQL : MarkEgressedSQL, -1, &MarkEgressedStmt, NULL);
-    if (Status == SQLITE_OK && !LocalDelivery)
-        Status = sqlite3_prepare_v2(db, ResetRetransmitTriggerSQL, -1, &ResetRetransmitStmt, NULL);
     if (Status == SQLITE_OK)
-        Status = BPLib_SQL_MarkBatchEgressedImpl(Inst, Batch, LocalDelivery, MarkEgressedStmt, ResetRetransmitStmt);
+        Status = BPLib_SQL_MarkBatchEgressedImpl(Inst, Batch, MarkEgressedStmt);
     sqlite3_finalize(MarkEgressedStmt);
-    sqlite3_finalize(ResetRetransmitStmt);
     return Status == SQLITE_OK ? BPLIB_SUCCESS : BPLIB_STOR_SQL_MARK_EGRESSED_ERR;
 }
 
 /** Mark selected rows using the caller-owned statement within a transaction; roll back instead
  * of reporting a partial batch. */
 SQL_Status_t BPLib_SQL_MarkBatchEgressedImpl(BPLib_Instance_t *Inst,
-                                          BPLib_STOR_LoadBatch_t *Batch, bool LocalDelivery,
-                                          sqlite3_stmt *MarkEgressedStmt, sqlite3_stmt *ResetRetransmitStmt)
+                                          BPLib_STOR_LoadBatch_t *Batch,
+                                          sqlite3_stmt *MarkEgressedStmt)
 {
     sqlite3 *db = Inst->BundleStorage.db;
     size_t NumEgressed = 0;
@@ -314,26 +308,14 @@ SQL_Status_t BPLib_SQL_MarkBatchEgressedImpl(BPLib_Instance_t *Inst,
         if (Status != SQLITE_DONE) goto rollback;
         NumEgressed += sqlite3_changes(db);
     }
-    if (!LocalDelivery)
-    {
-        for (size_t Row = 0; Row < Batch->Size; ++Row)
-        {
-            sqlite3_reset(ResetRetransmitStmt);
-            Status = sqlite3_bind_int64(ResetRetransmitStmt, 1, BPLib_TIME_GetMonotonicTime());
-            if (Status != SQLITE_OK) goto rollback;
-            Status = sqlite3_bind_int64(ResetRetransmitStmt, 2, Batch->BundleRowIDs[Row]);
-            if (Status != SQLITE_OK) goto rollback;
-            Status = sqlite3_step(ResetRetransmitStmt);
-            if (Status != SQLITE_DONE) goto rollback;
-        }
-    }
+    /* A batch can retire before or after send completion. Never overwrite
+     * a custody deadline here, including an early retry after a failed send. */
     Status = sqlite3_exec(db, "COMMIT;", NULL, NULL, NULL);
     if (Status != SQLITE_OK) goto rollback;
     Inst->BundleStorage.BundleCountNotEgressed -= NumEgressed;
     return SQLITE_OK;
 rollback:
     sqlite3_reset(MarkEgressedStmt);
-    if (!LocalDelivery) sqlite3_reset(ResetRetransmitStmt);
     if (!sqlite3_get_autocommit(db) && sqlite3_exec(db, "ROLLBACK;", NULL, NULL, NULL) != SQLITE_OK)
         fprintf(stderr, "Failed to roll back egress batch: %s\n", sqlite3_errmsg(db));
     return Status;

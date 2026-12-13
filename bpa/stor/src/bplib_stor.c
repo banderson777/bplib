@@ -66,6 +66,72 @@ BPLib_StorageHkTlm_Payload_t BPLib_STOR_StoragePayload;
 ** Internal Functions
 */
 
+/** Recheck eligibility when claiming a loaded row. A second contact may
+ * have selected it before this batch obtained the lock. The unique row
+ * constraint serializes these offers without holding a lock over network I/O. */
+BPLib_Status_t BPLib_STOR_ReserveEgress(BPLib_Instance_t *Inst, BPLib_Bundle_t *Bundle)
+{
+    if (Inst == NULL || Bundle == NULL) return BPLIB_NULL_PTR_ERROR;
+    sqlite3 *db = Inst->BundleStorage.db;
+    sqlite3_stmt *stmt = NULL;
+    Bundle->EgressTicket = 0;
+    const char *sql =
+        "INSERT OR IGNORE INTO temp.pending_egress(bundle_row) "
+        "SELECT id FROM bundle_data WHERE bundle_id=?1 AND is_custodial=1 "
+        "AND egress_attempted=0 AND action_timestamp>?2 AND retransmit_trigger>0 "
+        "AND retransmit_timestamp<=?2";
+    int rc = sqlite3_prepare_v2(db, sql, -1, &stmt, NULL);
+    if (rc == SQLITE_OK) rc = sqlite3_bind_int64(stmt, 1, Bundle->blocks.PrimaryBlock.BundleId);
+    if (rc == SQLITE_OK) rc = sqlite3_bind_int64(stmt, 2, BPLib_TIME_GetMonotonicTime());
+    if (rc == SQLITE_OK) rc = sqlite3_step(stmt);
+    if (rc == SQLITE_DONE && sqlite3_changes(db) == 1)
+        Bundle->EgressTicket = sqlite3_last_insert_rowid(db);
+    sqlite3_finalize(stmt);
+    return rc == SQLITE_DONE ? BPLIB_SUCCESS : BPLIB_STOR_SQL_LOAD_ERR;
+}
+
+/** Retire only this attempt. Row identifiers survive late CCS processing
+ * without targeting a newly inserted bundle with the same BP identifier. */
+static int ForgetEgress(sqlite3 *db, int64_t ticket)
+{
+    sqlite3_stmt *stmt = NULL;
+    int rc = sqlite3_prepare_v2(db, "DELETE FROM temp.pending_egress WHERE ticket=?", -1, &stmt, NULL);
+    if (rc == SQLITE_OK) rc = sqlite3_bind_int64(stmt, 1, ticket);
+    if (rc == SQLITE_OK) rc = sqlite3_step(stmt);
+    sqlite3_finalize(stmt);
+    return rc;
+}
+
+/** Start the configured response interval at successful transport completion.
+ * Failed local attempts get at most 250 ms of pacing to prevent a tight loop.
+ * The update cannot resurrect released, stopped, expired or removed rows.
+ * Even a failed timer write must leave the durable bundle available for retry. */
+BPLib_Status_t BPLib_STOR_CompleteEgress(BPLib_Instance_t *Inst, int64_t Ticket, bool Sent)
+{
+    if (Inst == NULL) return BPLIB_NULL_PTR_ERROR;
+    if (Ticket == 0) return BPLIB_SUCCESS;
+    if (Ticket < 0) return BPLIB_STOR_PARAM_ERR;
+    int64_t now = BPLib_TIME_GetMonotonicTime();
+    STORAGE_LOCK(&Inst->BundleStorage.lock);
+    sqlite3 *db = Inst->BundleStorage.db;
+    sqlite3_stmt *stmt = NULL;
+    const char *sql =
+        "UPDATE bundle_data SET retransmit_timestamp=?1+"
+        "CASE WHEN ?2 THEN retransmit_trigger ELSE MIN(retransmit_trigger,250) END "
+        "WHERE id=(SELECT bundle_row FROM temp.pending_egress WHERE ticket=?3) "
+        "AND is_custodial=1 AND egress_attempted=0 AND retransmit_trigger>0 AND action_timestamp>?1";
+    int rc = sqlite3_prepare_v2(db, sql, -1, &stmt, NULL);
+    if (rc == SQLITE_OK) rc = sqlite3_bind_int64(stmt, 1, now);
+    if (rc == SQLITE_OK) rc = sqlite3_bind_int(stmt, 2, Sent);
+    if (rc == SQLITE_OK) rc = sqlite3_bind_int64(stmt, 3, Ticket);
+    if (rc == SQLITE_OK) rc = sqlite3_step(stmt);
+    sqlite3_finalize(stmt);
+    int forgotten = ForgetEgress(db, Ticket);
+    BPLAB("send_result", "ticket=%lld sent=%d rc=%d", (long long)Ticket, (int)Sent, rc);
+    pthread_mutex_unlock(&Inst->BundleStorage.lock);
+    return rc == SQLITE_DONE && forgotten == SQLITE_DONE ? BPLIB_SUCCESS : BPLIB_STOR_SQL_MARK_EGRESSED_ERR;
+}
+
 void BPLib_STOR_FinalizeCustody(BPLib_Instance_t *Inst, BPLib_Bundle_t *CustodialBundles[], 
                         size_t NumCustodialBundles, BPLib_CT_DispositionCode_t DispCode)
 {
@@ -87,7 +153,8 @@ void BPLib_STOR_FinalizeCustody(BPLib_Instance_t *Inst, BPLib_Bundle_t *Custodia
         /* Custodial bundles with an egress path should get sent out instead of freed */
         (void) BPLib_CLA_GetContactRunState(CustodialBundles[i]->Meta.EgressID, &ConState);
         if (CustodialBundles[i]->Meta.EgressID < BPLIB_MAX_NUM_CONTACTS &&
-            ConState == BPLIB_CLA_STARTED && DispCode == BPLib_CT_CustodyAccepted)
+            ConState == BPLIB_CLA_STARTED && DispCode == BPLib_CT_CustodyAccepted &&
+            CustodialBundles[i]->EgressTicket != 0)
         {
             PushedBundle = BPLib_QM_WaitQueueTryPush(&(Inst->ContactEgressJobs[CustodialBundles[i]->Meta.EgressID]), 
                                         &CustodialBundles[i], QM_WAIT_FOREVER);
@@ -100,6 +167,7 @@ void BPLib_STOR_FinalizeCustody(BPLib_Instance_t *Inst, BPLib_Bundle_t *Custodia
 
         if (PushedBundle == false)
         {
+            (void)BPLib_STOR_CompleteEgress(Inst, CustodialBundles[i]->EgressTicket, false);
             BPLib_MEM_BundleFree(&Inst->pool, CustodialBundles[i]);
         }
     }
@@ -174,7 +242,13 @@ BPLib_Status_t BPLib_STOR_FlushPendingUnlocked(BPLib_Instance_t* Inst,
     {        
         if (CacheInst->InsertBatch[i]->Meta.IsCustodial)
         {
-            CustodialBundles[CustodialIdx++] = CacheInst->InsertBatch[i];
+            BPLib_Bundle_t *stored = CacheInst->InsertBatch[i];
+            stored->EgressTicket = 0;
+            /* Claim before dropping the storage lock. On a claim error, the
+             * committed row stays eligible for the ordinary storage poll. */
+            if (Status == BPLIB_SUCCESS && stored->Meta.EgressID < BPLIB_MAX_NUM_CONTACTS)
+                (void)BPLib_STOR_ReserveEgress(Inst, stored);
+            CustodialBundles[CustodialIdx++] = stored;
             CustodialBundleCount++;
         }
         /* Noncustodial bundles are all freed */
@@ -507,14 +581,28 @@ BPLib_Status_t BPLib_STOR_EgressForID(BPLib_Instance_t* Inst, uint32_t EgressID,
             Status = BPLib_SQL_LoadBundle(Inst, CurrBundleID, &CurrBundle);
             if (Status == BPLIB_SUCCESS)
             {
-                CurrBundle->Meta.EgressID = EgressID;                
+                CurrBundle->Meta.EgressID = EgressID;
+                CurrBundle->EgressTicket = 0;
+                if (!LocalDelivery && CurrBundle->Meta.IsCustodial)
+                {
+                    Status = BPLib_STOR_ReserveEgress(Inst, CurrBundle);
+                    if (Status != BPLIB_SUCCESS || CurrBundle->EgressTicket == 0)
+                    {
+                        BPLib_MEM_BundleFree(&Inst->pool, CurrBundle);
+                        if (Status != BPLIB_SUCCESS) break;
+                        (void)BPLib_STOR_LoadBatch_AdvanceReader(LoadBatch);
+                        continue;
+                    }
+                }
                 if (BPLib_QM_WaitQueueTryPush(EgressQueue, &CurrBundle, QM_NO_WAIT) == false)
                 {
                     /* If QM couldn't accept the bundle, free it. It will be reloaded
                     ** next time.
                     */
+                    if (CurrBundle->EgressTicket != 0 &&
+                        ForgetEgress(CacheInst->db, CurrBundle->EgressTicket) != SQLITE_DONE)
+                        Status = BPLIB_STOR_SQL_MARK_EGRESSED_ERR;
                     BPLib_MEM_BundleFree(&Inst->pool, CurrBundle);
-
                     break;
                 }
 

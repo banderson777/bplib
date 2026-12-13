@@ -260,3 +260,14 @@ void BPLib_STOR_UpdateHkPkt(BPLib_Instance_t *Inst)
 
     UT_GenStub_Execute(BPLib_STOR_UpdateHkPkt, Basic, NULL);
 }
+
+/** Let isolated CLA and queue tests record the result of each send attempt. */
+BPLib_Status_t BPLib_STOR_CompleteEgress(BPLib_Instance_t *Inst, int64_t Ticket, bool Sent)
+{
+    UT_GenStub_SetupReturnBuffer(BPLib_STOR_CompleteEgress, BPLib_Status_t);
+    UT_GenStub_AddParam(BPLib_STOR_CompleteEgress, BPLib_Instance_t *, Inst);
+    UT_GenStub_AddParam(BPLib_STOR_CompleteEgress, int64_t, Ticket);
+    UT_GenStub_AddParam(BPLib_STOR_CompleteEgress, bool, Sent);
+    UT_GenStub_Execute(BPLib_STOR_CompleteEgress, Basic, NULL);
+    return UT_GenStub_GetReturnValue(BPLib_STOR_CompleteEgress, BPLib_Status_t);
+}

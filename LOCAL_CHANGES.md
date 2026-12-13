@@ -100,3 +100,21 @@ The opt-in BPLIB_LUNAR_TRACE probe in `inc/bplib_lab_trace.h` consumes the
 return value of its single diagnostic write so optimized, fortified builds
 pass warnings-as-errors. A short diagnostic is never retried on a mission
 worker. The probe restores errno and does not change the custody state.
+
+### Custody timing at the transport boundary
+
+Storage initially records an eligible row with a zero retransmit timestamp.
+The connection-local SQLite TEMP table pending_egress reserves its database
+row until the send attempt finishes. The ticket is process-local, excluded
+from BP bytes and from the stored wire format. Rebuild all consumers because
+the in-memory BPLib_Bundle_t has a new field. Existing databases need no
+persistent schema change. A reopened store has no abandoned volatile claims.
+
+Transport adapters call BPLib_CLA_EgressBegin and report every successful
+dequeue once with BPLib_CLA_EgressComplete after releasing the socket lock.
+A successful send starts the full response interval. Failed sends defer
+another attempt by the lesser of 250 ms and the configured interval.
+A stale completion cannot rearm a released or stopped bundle. A batch
+finishing later cannot overwrite the individual attempt result. The legacy
+BPLib_CLA_Egress API uses buffer handoff as its only available completion
+point. Migrate adapters needing transport feedback to the paired API.

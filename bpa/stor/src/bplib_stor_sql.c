@@ -77,7 +77,11 @@
 **      to allow duplicate bundles in storage is toggled by the BPLIB_ALLOW_DUPLICATE_BUNDLES flag.
 **/
 
+/* A queue entry has no custody response deadline yet. TEMP reservations
+ * disappear when SQLite closes, so a crashed sender cannot strand a row. */
 const char* CreateTableSQL =
+"CREATE TEMP TABLE IF NOT EXISTS pending_egress ("
+"ticket INTEGER PRIMARY KEY AUTOINCREMENT, bundle_row INTEGER UNIQUE NOT NULL);"
 "CREATE TABLE IF NOT EXISTS bundle_data (\n"
 "    id INTEGER PRIMARY KEY AUTOINCREMENT,\n"
 #if BPLIB_ALLOW_DUPLICATE_BUNDLES == false

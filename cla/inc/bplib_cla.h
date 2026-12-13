@@ -157,6 +157,16 @@ BPLib_Status_t BPLib_CLA_Ingress(BPLib_Instance_t* Inst, uint32_t ContId,
 BPLib_Status_t BPLib_CLA_Egress(BPLib_Instance_t* Inst, uint32_t ContId, void *BundleOut,
                                 size_t *Size, size_t BufLen, uint32_t Timeout);
 
+/** Transport-aware dequeue. Report every successful call exactly once with
+ * EgressComplete after sending, including local encoding or socket errors.
+ * The legacy Egress API treats successful buffer handoff as completion. */
+BPLib_Status_t BPLib_CLA_EgressBegin(BPLib_Instance_t *Inst, uint32_t ContId, void *BundleOut,
+                                    size_t *Size, size_t BufLen, uint32_t Timeout, int64_t *Ticket);
+
+/** Complete a queue attempt, never a custody transfer. Sent means a successful
+ * send including the final transfer ACK for TCPCLv4. A zero ticket is a no-op. */
+BPLib_Status_t BPLib_CLA_EgressComplete(BPLib_Instance_t *Inst, int64_t Ticket, bool Sent);
+
 /**
  * \brief Validate Contacts Configuration
  *
