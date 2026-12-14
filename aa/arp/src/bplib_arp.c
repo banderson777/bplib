@@ -83,7 +83,8 @@ void BPLib_ARP_ProcessNewCcs(BPLib_ARP_AdminRecord_t* AdminRecord)
  * the temporary bundle and propagates the status to the custody manager. */
 BPLib_Status_t BPLib_ARP_ProcessInProgressCcs(BPLib_Instance_t* Instance, BPLib_CT_OpenCcs_t* InProgressCcs)
 {
-    BPLib_ARP_AdminRecord_t     CcsAdminRecord;
+    /* The memory pool copies the full record including unused collections. */
+    BPLib_ARP_AdminRecord_t     CcsAdminRecord = {0};
     BPLib_CT_DeserializedCcs_t* AdminRecordCcs;
     BPLib_Bundle_t*             Bundle;
     BPLib_Status_t              Status;

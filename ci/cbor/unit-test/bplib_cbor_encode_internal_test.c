@@ -365,7 +365,7 @@ void Test_BPLib_CBOR_EncodePayload_Nominal(void)
 void Test_BPLib_CBOR_EncodePayload_Ccs(void)
 {
     BPLib_Status_t          Status;
-    BPLib_ARP_AdminRecord_t AdminRecord;
+    BPLib_ARP_AdminRecord_t AdminRecord = {0};
     BPLib_Bundle_t          Bundle;
     uint8_t                 OutputBuffer[BPLIB_MAX_PAYLOAD_SIZE];
     size_t                  NumBytesCopied;
@@ -374,8 +374,8 @@ void Test_BPLib_CBOR_EncodePayload_Ccs(void)
     uint8_t                 Collection;
     size_t                  i;
     uint8_t                 ExpectedBlock[] = {
-        0x86, 0x01, 0x01, 0x00, 0x02, 0x51, 0x82, 0x0d, 
-        0xa1, 0x01, 0x83, 0x0a, 0x19, 0x01, 0x90, 0x83, 
+        0x86, 0x01, 0x01, 0x00, 0x02, 0x52, 0x82, 0x0d,
+        0xa1, 0x01, 0x81, 0x83, 0x0a, 0x19, 0x01, 0x90, 0x83,
         0x19, 0x03, 0xf2, 0x02, 0x19, 0x0b, 0xd6, 0x44, 
         0xde, 0xad, 0xbe, 0xef
     };

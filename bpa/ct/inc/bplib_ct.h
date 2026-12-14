@@ -161,6 +161,12 @@ typedef struct
     size_t   SeqRangeLen;
     uint64_t LastSeqNumAdded;
     BPLib_CT_DispositionCode_t DispositionCode;
+    /* Set only for an explicitly selected pre-734.6 peer. Never infer
+     * authorization from the shape of an incoming CBOR array. */
+    bool Legacy;
+    /* CCSDS 734.6-O-1 §§3.2–3.3. Scope BSID zero to the subject destination,
+     * not the administrative recipient of the signal. */
+    BPLib_EID_t Destination;
 } BPLib_CT_BundleSeqCollection_t;
 
 /**
@@ -224,6 +230,9 @@ typedef struct
      * Lock; return a never-reused, nonzero ID other than the unassigned sentinel.
      * NULL retains the default volatile sequence allocation behavior. */
     BPLib_Status_t (*AllocateSequenceId)(uint64_t *Id);
+    /* Optional packed IPN administrative peer, fixed before workers start.
+     * Zero (the default) disables the historical direct sequence format. */
+    uint64_t LegacyCcsPeer;
 
     size_t CurrDbSize;                                          /** \brief Number of entries in CTDB */
     size_t BundleCountInCustody;                                /** \brief Number of bundles in custody. Bundles may be in the CTDB but until they are stored they are not actually in custody */

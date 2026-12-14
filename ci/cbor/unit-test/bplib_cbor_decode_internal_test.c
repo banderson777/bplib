@@ -624,7 +624,7 @@ void Test_BPLib_CBOR_DecodeCanonical_CCS(void)
             0x01, /* Block number */
             0x00, /* Control Flags */
             0x01, /* CRC Type */
-            0x53, /* Byte string, 19 bytes follow */
+            0x55, /* 21 bytes including both collection wrappers */
                 0x82, /* Array, 2 bytes follow */
                     0x0D, /* Compressed Custody Signal Record Type */
 
@@ -632,6 +632,7 @@ void Test_BPLib_CBOR_DecodeCanonical_CCS(void)
 
                     0xA2, /* Map, 2 key value pairs */
                         0x01, /* Custody Accepted */
+                        0x81, /* one sequence in this disposition */
                         0x83, /* Array, 3 bytes follow */
                             0x01, /* Bundle Sequence ID */
                             0x0C, /* First Sequence Number */
@@ -641,6 +642,7 @@ void Test_BPLib_CBOR_DecodeCanonical_CCS(void)
                                 0x05, /* Included */
 
                         0x20, /* Custody Rejected */
+                        0x81, /* one sequence in this disposition */
                         0x83, /* Array, 3 bytes follow */
                             0x03, /* Bundle Sequence ID */
                             0x0C, /* First Sequence Number */
@@ -654,7 +656,7 @@ void Test_BPLib_CBOR_DecodeCanonical_CCS(void)
                 0x0A  /* CRC LSB */
     };
 
-    BPLib_Bundle_t     Bundle;
+    BPLib_Bundle_t     Bundle = {0};
     QCBORDecodeContext ctx;
     UsefulBufC         UBufC;
     BPLib_MEM_Block_t  MemBlk;
@@ -675,6 +677,27 @@ void Test_BPLib_CBOR_DecodeCanonical_CCS(void)
     UtAssert_INT32_EQ(BPLib_CBOR_DecodeCanonical(&BplibInst, &ctx, &Bundle, 0, CCS_Blk), BPLIB_SUCCESS);
 
     UtAssert_STUB_COUNT(BPLib_CRC_Calculate, 1);
+    /* The same numeric triple is valid only for the selected peer. CRC
+     * calculation is stubbed above so this isolates the admission policy. */
+    uint8_t direct[] = {0x86,1,1,0,1,0x49,0x82,13,0xa1,1,0x83,7,5,0x81,1,0x42,0x58,0x0a};
+    Bundle.blocks.PrimaryBlock.SrcEID.Scheme = BPLIB_EID_SCHEME_IPN;
+    Bundle.blocks.PrimaryBlock.SrcEID.Node = 30;
+    for (unsigned i = 0; i < 4; ++i)
+    {
+        BplibInst.Ct.LegacyCcsPeer = i == 0 ? 0 : (i == 1 ? 31 : 30);
+        Bundle.blocks.PrimaryBlock.SrcEID.Service = i == 2 ? 1 : 0;
+        QCBORDecode_Init(&ctx, (UsefulBufC){direct, sizeof(direct)}, QCBOR_DECODE_MODE_NORMAL);
+        BPLib_Status_t status = BPLib_CBOR_DecodeCanonical(&BplibInst, &ctx, &Bundle, 0, direct);
+        UtAssert_INT32_EQ(status, i == 3 ? BPLIB_SUCCESS : BPLIB_CBOR_DEC_CANON_ADMIN_REC_CONT_ERR);
+    }
+    BplibInst.Ct.LegacyCcsPeer = 0;
+
+    /* The administrative record type is a CBOR unsigned integer. */
+    uint8_t wide[] = {0x86,1,1,0,1,0x4b,0x82,0x1b,0,0,0,1,0,0,0,13,0xa0,0x42,0x58,0x0a};
+    QCBORDecode_Init(&ctx, (UsefulBufC){wide, sizeof(wide)}, QCBOR_DECODE_MODE_NORMAL);
+    UtAssert_INT32_EQ(BPLib_CBOR_DecodeCanonical(&BplibInst, &ctx, &Bundle, 0, wide),
+                      BPLIB_CBOR_DEC_CANON_ADMIN_REC_REC_TYPE_ERR);
+
 }
 
 void Test_BPLib_CBOR_DecodeCanonical_CCS_RecordTypeErr(void)

@@ -366,14 +366,17 @@ BPLib_Status_t BPLib_CBOR_DecodeCanonical(BPLib_Instance_t *Inst, QCBORDecodeCon
 
             /* Enter admin record array */
             Status = BPLib_QCBOR_EnterDefiniteArray(ctx, &AdminRecordItem);
-            if (Status != BPLIB_SUCCESS)
+            if (Status != BPLIB_SUCCESS || AdminRecordItem.val.uCount != 2)
             {
                 return BPLIB_CBOR_DEC_CANON_ADMIN_REC_ENTER_ARR_ERR;
             }
 
             /* Parse admin record type */
             Status = AdminRecordDataParser.RecordTypeParser(ctx, &TempAdminRecordType);
-            if (Status != BPLIB_SUCCESS)
+            /* Compare the full CBOR value before narrowing. A larger record
+             * number must never alias a type-13 disposition at dispatch. */
+            if (Status != BPLIB_SUCCESS ||
+                TempAdminRecordType != (uint64_t)(BPLib_ARP_AdminRecordTypeCode_t)TempAdminRecordType)
             {
                 return BPLIB_CBOR_DEC_CANON_ADMIN_REC_REC_TYPE_ERR;
             }
@@ -385,6 +388,19 @@ BPLib_Status_t BPLib_CBOR_DecodeCanonical(BPLib_Instance_t *Inst, QCBORDecodeCon
             if (Status != BPLIB_SUCCESS)
             {
                 return BPLIB_CBOR_DEC_CANON_ADMIN_REC_CONT_ERR;
+            }
+
+            /* CCSDS 734.6-O-1 §4.2. A legacy direct triple is never
+             * negotiated from wire data. Match the configured administrative
+             * endpoint before any release. Ingress must authenticate the peer. */
+            if (TempAdminRecordType == BPLib_CT_CcsRecordTypeCode)
+            {
+                BPLib_CT_DeserializedCcs_t *ccs = &bundle->blocks.AdminRecordPayload->AdminRecordBody.CCS;
+                BPLib_EID_t *peer = &bundle->blocks.PrimaryBlock.SrcEID;
+                bool legacy = Inst->Ct.LegacyCcsPeer && peer->Scheme == BPLIB_EID_SCHEME_IPN &&
+                              peer->Node == Inst->Ct.LegacyCcsPeer && peer->Service == 0;
+                if (ccs->NumBundleSeqCollections && ccs->BundleSeqCollections[0].Legacy != legacy)
+                    return BPLIB_CBOR_DEC_CANON_ADMIN_REC_CONT_ERR;
             }
 
             /* Exit admin record array */

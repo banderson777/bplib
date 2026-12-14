@@ -12,12 +12,21 @@ repository's docs/ directory. This branch supports the native integration lab.
 
 ## Custody collections from mixed peers
 
-The CCS decoder accepts a bounded collection of numeric sequence triples under
-each disposition and the original direct triple. It rejects contradictory
-sequence claims before publishing a count. Empty legacy maps remain harmless
-during recovery. The C sender flushes its current signal before recording an
-opposite disposition for the same sequence. Outgoing triples stay compatible
-with legacy readers. See the integration storage CCS parser and sender tests.
+The default sender and local receiver use CCSDS 734.6-O-1 §§3.3, 4.2
+collections. Each outbound disposition uses one triple inside an array.
+A zero BSID uses the original IPN destination. Open signals split on a
+destination change. The local CT database assigns nonzero numeric BSIDs,
+so EID-scoped responses never match unassigned numeric entries.
+The decoder records the wire shape and rejects mixed forms, duplicate
+keys and overlapping ranges before publishing any entries. The canonical
+block parser checks the configured legacy administrative peer before
+dispatch. Set Ct.LegacyCcsPeer to a nonzero packed node number before
+starting workers only when an old ipn:N.0 peer requires direct triples.
+This setting is independent of ingress authentication. Rebuild all
+consumers because the CT records changed size. Run the library CBOR and
+custody suites plus integration storage_ccs_parse_regression and
+storage_ccs_sender_regression. See docs/standards-profiles.md in the
+integration repository for coverage and wire fixtures.
 
 ## Orbital contact queue diagnostics
 

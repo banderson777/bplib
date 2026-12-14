@@ -97,7 +97,7 @@ BPLib_Status_t BPLib_CT_SignalCustodyImpl(BPLib_Instance_t *Inst, BPLib_Bundle_t
                                             CtebPtr->BundleSeqId);
 
         Status = BPLib_CT_AddToOpenCcs(Inst, OpenCcsIdx, Bundle->Meta.IngressID,
-                                        CtebPtr, DispCode);
+                                        CtebPtr, &Bundle->blocks.PrimaryBlock.DestEID, DispCode);
         BPLAB("signal_queue", "id=%u contact=%u sid=%llu seq=%llu disp=%d status=%d",
               (unsigned)Bundle->blocks.PrimaryBlock.BundleId, (unsigned)Bundle->Meta.IngressID,
               (unsigned long long)CtebPtr->BundleSeqId, (unsigned long long)CtebPtr->BundleSeqNum,
@@ -485,6 +485,10 @@ BPLib_Status_t BPLib_CT_ProcessCcs(BPLib_Instance_t *Inst, BPLib_CT_Deserialized
             break;
         }
 
+        /* §3.2. C only originates nonzero numeric streams. A received
+         * EID-scoped sequence cannot refer to any local offer. Never look
+         * up an unassigned zero stream or an uninitialized database slot. */
+        if (Ccs->BundleSeqCollections[SeqCollectIdx].SeqId == 0) continue;
         Status = BPLib_CT_ProcessBundleSeqCollection(Inst, &(Ccs->BundleSeqCollections[SeqCollectIdx]));
 
         if (Status != BPLIB_SUCCESS)

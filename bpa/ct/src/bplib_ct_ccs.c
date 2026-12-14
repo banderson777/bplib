@@ -140,7 +140,7 @@ static bool BPLib_CT_ContainsSequence(const BPLib_CT_BundleSeqCollection_t *coll
 /** Add one custody disposition to its open signal, splitting or flushing the signal when the
  * configured size or range limit is reached. */
 BPLib_Status_t BPLib_CT_AddToOpenCcs(BPLib_Instance_t *Instance, size_t OpenCcsIdx,
-                                    uint32_t ContactId, BPLib_CustodyBlockData_t *CtebPtr,
+                                    uint32_t ContactId, BPLib_CustodyBlockData_t *CtebPtr, BPLib_EID_t *Destination,
                                     BPLib_CT_DispositionCode_t DispositionCode)
 {
     if (Instance == NULL || CtebPtr == NULL) return BPLIB_NULL_PTR_ERROR;
@@ -148,6 +148,13 @@ BPLib_Status_t BPLib_CT_AddToOpenCcs(BPLib_Instance_t *Instance, size_t OpenCcsI
     if (ContactId >= BPLIB_MAX_NUM_CONTACTS) return BPLIB_INVALID_CONT_ID_ERR;
     if (DispositionCode != BPLib_CT_CustodyAccepted && DispositionCode != BPLib_CT_CustodyRefused)
         return BPLIB_INVALID_CONFIG_ERR;
+    bool Scoped = CtebPtr->BundleSeqId == 0;
+    BPLib_EID_t *Peer = &CtebPtr->BlockSrcAdminEID;
+    bool Legacy = Instance->Ct.LegacyCcsPeer != 0 && Peer->Scheme == BPLIB_EID_SCHEME_IPN &&
+                  Peer->Node == Instance->Ct.LegacyCcsPeer && Peer->Service == 0;
+    /* A legacy triple has no way to distinguish two destination counters. */
+    if (Scoped && (Legacy || !Destination || Destination->Scheme != BPLIB_EID_SCHEME_IPN ||
+                   !Destination->Node)) return BPLIB_INVALID_CONFIG_ERR;
     size_t Index = DispositionCode == BPLib_CT_CustodyAccepted ? 0 : 1;
     BPLib_CT_OpenCcs_t *Open = &Instance->Ct.OpenCcss[OpenCcsIdx];
     bool Occupied = false;
@@ -156,6 +163,7 @@ BPLib_Status_t BPLib_CT_AddToOpenCcs(BPLib_Instance_t *Instance, size_t OpenCcsI
         if (Open->BundleSeqCollections[i].SeqRangeLen != 0) Occupied = true;
     }
     if (Occupied && (Open->BundleSeqCollections[0].SeqId != CtebPtr->BundleSeqId ||
+        (Scoped && !BPLib_EID_IsMatch(&Open->BundleSeqCollections[0].Destination, Destination)) ||
         Open->ContactId != ContactId || !BPLib_EID_IsMatch(&Open->SourceAdminEid, &CtebPtr->BlockSrcAdminEID) ||
         BPLib_CT_ContainsSequence(&Open->BundleSeqCollections[1 - Index], CtebPtr->BundleSeqNum)))
     {
@@ -170,6 +178,10 @@ BPLib_Status_t BPLib_CT_AddToOpenCcs(BPLib_Instance_t *Instance, size_t OpenCcsI
         Open->Size = BPLIB_MINIMUM_ENCODED_CCS_LEN;
         Open->SourceAdminEid = CtebPtr->BlockSrcAdminEID;
         Open->BundleSeqCollections[0].SeqId = CtebPtr->BundleSeqId;
+        /* Reserve collection wrappers and the worst-case packed IPN
+         * identifier per disposition in the size-trigger estimate. */
+        if (!Legacy) Open->Size += BPLIB_CT_MAX_SEQ_COLLECTIONS * (Scoped ? 21u : 1u);
+        if (Scoped) Open->BundleSeqCollections[0].Destination = *Destination;
         Open->CollectionStartTime = BPLib_TIME_GetMonotonicTime();
         Open->ContactId = ContactId;
         Open->MaxSize = Instance->ContCtxt[ContactId].Config.CSSizeTrigger;
@@ -190,10 +202,12 @@ BPLib_Status_t BPLib_CT_AddToOpenCcs(BPLib_Instance_t *Instance, size_t OpenCcsI
          * triggering acknowledgement into the next signal instead of dropping it. */
         BPLib_CT_BuildAndSendOpenCcs_Impl(Instance, Open);
         if (Open->InProgress) return BPLIB_CT_CUSTODY_REFUSED_ERR;
-        return BPLib_CT_AddToOpenCcs(Instance, OpenCcsIdx, ContactId, CtebPtr, DispositionCode);
+        return BPLib_CT_AddToOpenCcs(Instance, OpenCcsIdx, ContactId, CtebPtr, Destination, DispositionCode);
     }
     if (Status != BPLIB_SUCCESS) return Status;
     Collection->SeqId = CtebPtr->BundleSeqId;
+    Collection->Legacy = Legacy;
+    if (Scoped) Collection->Destination = *Destination;
     Collection->DispositionCode = DispositionCode;
     Open->BundlesInCcs++;
     if (Open->Size >= Open->MaxSize || Collection->SeqRangeLen >= BPLIB_CT_MAX_SEQ_RANGE_LEN)

@@ -437,16 +437,22 @@ BPLib_Status_t BPLib_QCBOR_AdminRecordContentParserImpl(QCBORDecodeContext* ctx,
     return Status;
 }
 
-/** Read one numeric [BSID, first, runs] after its array has been entered.
- * C assigns only nonzero stream IDs. Never alias a destination-scoped EID
- * to a numeric stream. Validate every span before any release is possible. */
+/** Parse a scoped or numeric sequence after entering its array. An EID
+ * never aliases a locally allocated, nonzero numeric BSID. */
 static BPLib_Status_t DecodeCcsSequence(QCBORDecodeContext *ctx,
                                          BPLib_CT_BundleSeqCollection_t *entry)
 {
     QCBORItem item;
     uint64_t span = 0;
 
-    if (BPLib_QCBOR_UInt64ParserImpl(ctx, &entry->SeqId) != BPLIB_SUCCESS || entry->SeqId == 0)
+    if (QCBORDecode_PeekNext(ctx, &item) != QCBOR_SUCCESS)
+        return BPLIB_CBOR_DEC_TYPES_BNDL_SEQ_ID_ERR;
+    if (item.uDataType == QCBOR_TYPE_ARRAY)
+    {
+        if (entry->Legacy || BPLib_QCBOR_EidDtnNoneParserImpl(ctx, &entry->Destination) != BPLIB_SUCCESS ||
+            !entry->Destination.Node) return BPLIB_CBOR_DEC_TYPES_BNDL_SEQ_ID_ERR;
+    }
+    else if (BPLib_QCBOR_UInt64ParserImpl(ctx, &entry->SeqId) != BPLIB_SUCCESS || entry->SeqId == 0)
         return BPLIB_CBOR_DEC_TYPES_BNDL_SEQ_ID_ERR;
     if (BPLib_QCBOR_UInt64ParserImpl(ctx, &entry->FirstSeqNum) != BPLIB_SUCCESS)
         return BPLIB_CBOR_DEC_TYPES_BNDL_SEQ_NUM_ERR;
@@ -480,7 +486,8 @@ static BPLib_Status_t DecodeCcsSequence(QCBORDecodeContext *ctx,
 static bool CcsOverlap(const BPLib_CT_BundleSeqCollection_t *a,
                        const BPLib_CT_BundleSeqCollection_t *b)
 {
-    if (a->SeqId != b->SeqId) return false;
+    if (a->SeqId != b->SeqId || (!a->SeqId && (a->Destination.Node != b->Destination.Node ||
+        a->Destination.Service != b->Destination.Service))) return false;
     uint64_t first = a->FirstSeqNum;
     for (size_t i = 0; i < a->SeqRangeLen; i += 2)
     {
@@ -514,22 +521,33 @@ BPLib_Status_t BPLib_QCBOR_BundleSeqCollectionParserImpl(QCBORDecodeContext *ctx
     if (keys > BPLIB_CT_MAX_RECVD_SEQ_COLLECTIONS)
         return BPLIB_CBOR_DEC_TYPES_BNDL_SEQ_MAP_SIZE_ERR;
 
+    bool seen[2] = {false, false};
+    bool empty = false;
     for (size_t k = 0; k < keys; ++k)
     {
         if (BPLib_QCBOR_EnterDefiniteArray(ctx, &item) != BPLIB_SUCCESS)
             return BPLIB_CBOR_DEC_TYPES_BNDL_SEQ_MAP_ENTR_ARR_ERR;
-        if (item.uLabelType != QCBOR_TYPE_INT64 || item.label.int64 == 0)
+        if (item.uLabelType != QCBOR_TYPE_INT64 || (item.label.int64 != 1 && item.label.int64 != -1))
             return BPLIB_CBOR_DEC_INV_DISP_CODE_ERR;
         BPLib_CT_DispositionCode_t code = (BPLib_CT_DispositionCode_t)item.label.int64;
         if ((int64_t)code != item.label.int64) return BPLIB_CBOR_DEC_INV_DISP_CODE_ERR;
-        for (size_t i = 0; i < count; ++i)
-            if (Parsed[i].DispositionCode == code) return BPLIB_CBOR_DEC_INV_DISP_CODE_ERR;
-
+        if (seen[code == 1]) return BPLIB_CBOR_DEC_INV_DISP_CODE_ERR;
+        seen[code == 1] = true;
         size_t length = item.val.uCount;
-        if (length == 0 || QCBORDecode_PeekNext(ctx, &item) != QCBOR_SUCCESS)
+        /* §3.3.3 permits empty periodic collections. They release nothing
+         * and still consume their disposition key. */
+        if (length == 0)
+        {
+            if ((count && Parsed[0].Legacy) || BPLib_QCBOR_ExitArray(ctx) != BPLIB_SUCCESS)
+                return BPLIB_CBOR_DEC_TYPES_BNDL_SEQ_MAP_EXIT_ARR_ERR;
+            empty = true;
+            continue;
+        }
+        if (QCBORDecode_PeekNext(ctx, &item) != QCBOR_SUCCESS)
             return BPLIB_CBOR_DEC_TYPES_BNDL_SEQ_MAP_SIZE_ERR;
         /* A collection of three triples must not be mistaken for one triple. */
         bool nested = item.uDataType == QCBOR_TYPE_ARRAY;
+        if ((empty && !nested) || (count && Parsed[0].Legacy == nested)) return BPLIB_CBOR_DEC_TYPES_BNDL_SEQ_MAP_SIZE_ERR;
         if (!nested && length != 3) return BPLIB_CBOR_DEC_TYPES_BNDL_SEQ_MAP_SIZE_ERR;
         size_t entries = nested ? length : 1;
         if (entries > BPLIB_CT_MAX_RECVD_SEQ_COLLECTIONS - count)
@@ -542,6 +560,7 @@ BPLib_Status_t BPLib_QCBOR_BundleSeqCollectionParserImpl(QCBORDecodeContext *ctx
             BPLib_CT_BundleSeqCollection_t *entry = &Parsed[count];
             memset(entry, 0, sizeof(*entry));
             entry->DispositionCode = code;
+            entry->Legacy = !nested;
             BPLib_Status_t status = DecodeCcsSequence(ctx, entry);
             if (status != BPLIB_SUCCESS) return status;
             for (size_t i = 0; i < count; ++i)

@@ -51,6 +51,7 @@ void BPLib_CT_ResetOpenCcs(BPLib_CT_OpenCcs_t *OpenCcs);
  *                            determine the size limit of an open CCS
  * \param[in] CtebPtr         CTEB information to store in the Open CCS's bundle
  *                            sequence collection
+ * \param[in] Destination Original bundle destination, mandatory for BSID zero.
  * \param[in] DispositionCode The open CCS's bundle sequence collection to add
  *                            CTEB information to
  * \return    Execution status
@@ -59,7 +60,7 @@ void BPLib_CT_ResetOpenCcs(BPLib_CT_OpenCcs_t *OpenCcs);
  */
 BPLib_Status_t BPLib_CT_AddToOpenCcs(BPLib_Instance_t* Instance, size_t OpenCcsIdx,
                                         uint32_t ContactId,
-                                        BPLib_CustodyBlockData_t* CtebPtr,
+                                        BPLib_CustodyBlockData_t* CtebPtr, BPLib_EID_t *Destination,
                                         BPLib_CT_DispositionCode_t DispositionCode);
 
 size_t BPLib_CT_GetOpenCcsIdx(BPLib_Instance_t* Instance, BPLib_EID_t *SourceAdminEID,

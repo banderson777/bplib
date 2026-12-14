@@ -550,47 +550,50 @@ void BPLib_CBOR_EncodeCrs(QCBOREncodeContext* Context, BPLib_ARP_CompressedRepor
 
 BPLib_Status_t BPLib_CBOR_EncodeCcs(QCBOREncodeContext* Context, BPLib_CT_DeserializedCcs_t* CCS)
 {
-    size_t BscIdx;
-    size_t SeqRangeIdx;
-    
-    QCBOREncode_OpenMap(Context);
-
+    /* CCSDS 734.6-O-1 §§3.3 and 4.2. This sender groups one sequence
+     * per disposition. Validate before writing so errors cannot expose
+     * a partial acceptance. Zero collections are used by stored fixtures. */
+    if (!Context || !CCS) return BPLIB_NULL_PTR_ERROR;
     if (CCS->NumBundleSeqCollections > BPLIB_CT_MAX_SEQ_COLLECTIONS)
-    {
         return BPLIB_CBOR_ENC_CORRUPT_CCS_ERR;
-    }
-
-    for (BscIdx = 0; BscIdx < CCS->NumBundleSeqCollections; BscIdx++)
+    for (size_t i = 0; i < CCS->NumBundleSeqCollections; ++i)
     {
-        if (CCS->BundleSeqCollections[BscIdx].SeqRangeLen > BPLIB_CT_MAX_SEQ_RANGE_LEN)
-        {
+        BPLib_CT_BundleSeqCollection_t *entry = &CCS->BundleSeqCollections[i];
+        if ((entry->DispositionCode != 1 && entry->DispositionCode != -1) ||
+            (i && (entry->DispositionCode == CCS->BundleSeqCollections[0].DispositionCode ||
+                   entry->Legacy != CCS->BundleSeqCollections[0].Legacy)) ||
+            entry->SeqRangeLen > BPLIB_CT_MAX_SEQ_RANGE_LEN || !(entry->SeqRangeLen & 1) ||
+            (!entry->SeqId && (entry->Legacy || entry->Destination.Scheme != BPLIB_EID_SCHEME_IPN ||
+                               !entry->Destination.Node)))
             return BPLIB_CBOR_ENC_CORRUPT_CCS_ERR;
-        }
-
-        if (CCS->BundleSeqCollections[BscIdx].DispositionCode == 0)
+        uint64_t span = 0;
+        for (size_t j = 0; j < entry->SeqRangeLen; ++j)
         {
-            return BPLIB_CBOR_ENC_CORRUPT_CCS_ERR;
-        }        
-
-        QCBOREncode_AddInt64(Context, (int64_t) CCS->BundleSeqCollections[BscIdx].DispositionCode);
-
-        QCBOREncode_OpenArray(Context);
-
-        QCBOREncode_AddUInt64(Context, (uint64_t) CCS->BundleSeqCollections[BscIdx].SeqId);
-        QCBOREncode_AddUInt64(Context, (uint64_t) CCS->BundleSeqCollections[BscIdx].FirstSeqNum);
-
-        QCBOREncode_OpenArray(Context);
-
-        for (SeqRangeIdx = 0; SeqRangeIdx < CCS->BundleSeqCollections[BscIdx].SeqRangeLen; SeqRangeIdx++)
-        {
-            QCBOREncode_AddUInt64(Context, (uint64_t) CCS->BundleSeqCollections[BscIdx].SeqRange[SeqRangeIdx]);
+            if (!entry->SeqRange[j] || entry->SeqRange[j] > BPLIB_CT_MAX_CCS_SEQUENCE_SPAN - span)
+                return BPLIB_CBOR_ENC_CORRUPT_CCS_ERR;
+            span += entry->SeqRange[j];
         }
-
-        QCBOREncode_CloseArray(Context);
-
-        QCBOREncode_CloseArray(Context);
+        if (span - 1 > UINT64_MAX - entry->FirstSeqNum) return BPLIB_CBOR_ENC_CORRUPT_CCS_ERR;
     }
 
+    QCBOREncode_OpenMap(Context);
+    for (size_t i = 0; i < CCS->NumBundleSeqCollections; ++i)
+    {
+        BPLib_CT_BundleSeqCollection_t *entry = &CCS->BundleSeqCollections[i];
+        QCBOREncode_AddInt64(Context, entry->DispositionCode);
+        if (!entry->Legacy) QCBOREncode_OpenArray(Context);
+        QCBOREncode_OpenArray(Context);
+        if (entry->SeqId) QCBOREncode_AddUInt64(Context, entry->SeqId);
+        else if (BPLib_CBOR_EncodeEID(Context, &entry->Destination) != BPLIB_SUCCESS)
+            return BPLIB_CBOR_ENC_CORRUPT_CCS_ERR;
+        QCBOREncode_AddUInt64(Context, entry->FirstSeqNum);
+        QCBOREncode_OpenArray(Context);
+        for (size_t j = 0; j < entry->SeqRangeLen; ++j)
+            QCBOREncode_AddUInt64(Context, entry->SeqRange[j]);
+        QCBOREncode_CloseArray(Context);
+        QCBOREncode_CloseArray(Context);
+        if (!entry->Legacy) QCBOREncode_CloseArray(Context);
+    }
     QCBOREncode_CloseMap(Context);
 
     return BPLIB_SUCCESS;

@@ -769,18 +769,18 @@ void Test_BPLib_CT_ProcessCcs_UnknownBundle(void)
  * The contact retransmit setting must remain unchanged. */
 void Test_BPLib_CT_AckBudget(void)
 {
-    BPLib_CustodyBlockData_t Block = {0};
+    BPLib_CustodyBlockData_t Block = {.BundleSeqId = 1};
     BPLib_CT_OpenCcs_t *Open = &BplibInst.Ct.OpenCcss[0];
     BplibInst.ContCtxt[0].Config.CSSizeTrigger = BPLIB_MINIMUM_ENCODED_CCS_LEN + 10;
     BplibInst.ContCtxt[0].Config.CSTimeTrigger = 1000;
     BplibInst.ContCtxt[0].Config.RetransmitTimeout = 1000;
     BPLib_CT_ResetOpenCcs(Open);
-    UtAssert_INT32_EQ(BPLib_CT_AddToOpenCcs(&BplibInst, 0, 0, &Block, BPLib_CT_CustodyAccepted), BPLIB_SUCCESS);
+    UtAssert_INT32_EQ(BPLib_CT_AddToOpenCcs(&BplibInst, 0, 0, &Block, NULL, BPLib_CT_CustodyAccepted), BPLIB_SUCCESS);
     UtAssert_EQ(uint32_t, Open->MaxTime, 250);
     UtAssert_EQ(uint32_t, BplibInst.ContCtxt[0].Config.RetransmitTimeout, 1000);
     BPLib_CT_ResetOpenCcs(Open);
     BplibInst.ContCtxt[0].Config.RetransmitTimeout = 5000;
-    UtAssert_INT32_EQ(BPLib_CT_AddToOpenCcs(&BplibInst, 0, 0, &Block, BPLib_CT_CustodyAccepted), BPLIB_SUCCESS);
+    UtAssert_INT32_EQ(BPLib_CT_AddToOpenCcs(&BplibInst, 0, 0, &Block, NULL, BPLib_CT_CustodyAccepted), BPLIB_SUCCESS);
     UtAssert_EQ(uint32_t, Open->MaxTime, 1000);
     BPLib_CT_ResetOpenCcs(Open);
 }
