@@ -3,157 +3,83 @@ name: Build And Run BPLib Functional Tests
 on:
   workflow_dispatch:
   pull_request:
+  # Exercise changes to this workflow on the fork without adding a push
+  # build to unrelated upstream branches.
+  push:
+    branches: [native-custody-signal-retry]
+    paths: [.github/workflows/unit-test-functional.yml]
 
-# Force bash to apply pipefail option so pipeline failures aren't masked
+permissions:
+  contents: read
 defaults:
   run:
     shell: bash
 
-env:
-  UPSTREAM_OSAL_REPO: nasa/osal
-  UPSTREAM_OSAL_REF: main
-  UPSTREAM_QCBOR_REPO: laurencelundblade/QCBOR
-  UPSTREAM_QCBOR_REF: v1.5.1
-
 jobs:
-
-  prepare-dependencies:
-    name: Prepare Dependencies
-    runs-on: ubuntu-22.04
-    steps:
-      - name: Cache BPLib Source
-        uses: actions/cache@v3
-        id: cache-bplib
-        with:
-          path: ${{ github.workspace }}/source
-          key: bplib-source-${{ github.sha }}
-
-      - name: Cache OSAL Dependency
-        uses: actions/cache@v3
-        id: cache-osal
-        with:
-          path: ${{ github.workspace }}/osal-staging
-          key: bplib-dep-${{ env.UPSTREAM_OSAL_REPO }}@${{ env.UPSTREAM_OSAL_REF }}
-
-      - name: Cache QCBOR Dependency
-        uses: actions/cache@v3
-        id: cache-qcbor
-        with:
-          path: ${{ github.workspace }}/qcbor-source
-          key: bplib-dep-${{ env.UPSTREAM_QCBOR_REPO }}@${{ env.UPSTREAM_QCBOR_REF }}
-
-      - name: Checkout BPLib
-        if: steps.cache-bplib.outputs.cache-hit != 'True'
-        uses: actions/checkout@v3
-        with:
-          path: source
-
-      - name: Set up OSAL
-        if: steps.cache-osal.outputs.cache-hit != 'True'
-        uses: ./source/.github/actions/setup-osal
-        with:
-          staging-dir: ${{ github.workspace }}/osal-staging
-          upstream-repo: ${{ env.UPSTREAM_OSAL_REPO }}
-          upstream-ref: ${{ env.UPSTREAM_OSAL_REF }}
-
-      - name: Set up QCBOR
-        if: steps.cache-qcbor.outputs.cache-hit != 'True'
-        uses: ./source/.github/actions/setup-qcbor
-        with:
-          staging-dir: ${{ github.workspace }}/qcbor-source
-          upstream-repo: ${{ env.UPSTREAM_QCBOR_REPO }}
-          upstream-ref: ${{ env.UPSTREAM_QCBOR_REF }}
-
   build-and-test:
-    name: Build BPLib and Execute Tests
-    needs: [prepare-dependencies]
-    runs-on: ubuntu-22.04
-
+    name: BPLib / OSAL / ${{ matrix.buildtype }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         buildtype: [Debug, Release]
-        os-layer: [OSAL]
-
-    env:
-      MATRIX_ID: matrix-${{ matrix.buildtype }}-${{ matrix.os-layer }}
-
     steps:
-
-      # Note - caches were updated in "prepare-dependencies" job so all three of these should be a hit
-      - name: Retrieve Cached BPLib Source
-        uses: actions/cache@v3
-        id: restore-source
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          path: ${{ github.workspace }}/source
-          key: bplib-source-${{ github.sha }}
-
-      - name: Retrieve Cached QCBOR Dependency
-        id: restore-qcbor
-        uses: actions/cache@v3
+          persist-credentials: false
+          path: source
+      # Pin the OSAL and QCBOR versions used in the integration mission.
+      # Build privately for each job so a stale main-branch cache cannot
+      # supply a different header or binary than the revision under test.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          path: ${{ github.workspace }}/qcbor-source
-          key: bplib-dep-${{ env.UPSTREAM_QCBOR_REPO }}@${{ env.UPSTREAM_QCBOR_REF }}
-
-      - name: Retrieve Cached OSAL Dependency
-        if: matrix.os-layer == 'OSAL'
-        id: restore-osal
-        uses: actions/cache@v3
+          repository: banderson777/osal
+          ref: 4558fd324200e3494e8afb032345859e220f1a44
+          path: osal
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          path: ${{ github.workspace }}/osal-staging
-          key: bplib-dep-${{ env.UPSTREAM_OSAL_REPO }}@${{ env.UPSTREAM_OSAL_REF }}
-
-      - name: Install Coverage Analysis Tools and SQLite3
-        if: env.MATRIX_ID == 'matrix-Debug-OSAL'
-        run: sudo apt-get install -y lcov xsltproc libsqlite3-dev
-
-      - name: Import OSAL
-        if: matrix.os-layer == 'OSAL'
-        run: sudo cp -rv -t / ${{ github.workspace }}/osal-staging/*
-
-      - name: Refresh Dynamic Linker Cache
-        run: sudo ldconfig
-      
-      - name: Import QCBOR
-        run: 
-             sudo cp -rv -t / ${{ github.workspace }}/qcbor-source/* &&
-             pushd qcbor-source &&
-             sudo make install && 
-             popd
-
-      - name: Set up BPLib Build
-        run: cmake
-          -DCMAKE_BUILD_TYPE=${{ matrix.buildtype }}
-          -DBPLIB_OS_LAYER=${{ matrix.os-layer }}
-          -DCMAKE_PREFIX_PATH=/usr/local/lib/cmake
-          -S source -B ${{ env.MATRIX_ID }}
-
-      - name: Build BPLib
-        working-directory: ${{ env.MATRIX_ID }}
-        run: make all
-
-      - name: Check for Tests
-        run: if [ -e '${{ env.MATRIX_ID }}/CTestTestfile.cmake' ]; then echo 'RUN_TESTS=True' >> $GITHUB_ENV; fi
-
-      - name: Run Tests
-        working-directory: ${{ env.MATRIX_ID }}
-        if: env.RUN_TESTS == 'True'
-        run: ctest --output-on-failure 2>&1 | tee ctest.log
-
-      - name: Check Coverage
-        if: env.MATRIX_ID == 'matrix-Debug-OSAL'
-        uses: ./source/.github/actions/check-coverage
-        with:
-          binary-dir: ${{ env.MATRIX_ID }}
-
-      - name: Assemble Results
+          repository: laurencelundblade/QCBOR
+          ref: 930708bb86481e88879eb1d87fd4d664f1d69503
+          path: qcbor
+          persist-credentials: false
+      - name: Install build tools
         run: |
-          if [ -s '${{ env.MATRIX_ID }}/ctest.log' ]; then
-            echo '<h2>CTest Execution</h2>' >> $GITHUB_STEP_SUMMARY
-            echo '<pre>' >> $GITHUB_STEP_SUMMARY
-            cat '${{ env.MATRIX_ID }}/ctest.log' >> $GITHUB_STEP_SUMMARY
-            echo '</pre>' >> $GITHUB_STEP_SUMMARY
-          fi
-          if [ -s '${{ env.MATRIX_ID }}/lcov-summary.xml' ]; then
-            cat '${{ env.MATRIX_ID }}/lcov-summary.xml' >> $GITHUB_STEP_SUMMARY
-          fi
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build libsqlite3-dev gcovr
+      - name: Build OSAL with UT Assert and install QCBOR
+        run: |
+          cmake -S osal -B osal-build -G Ninja -DCMAKE_INSTALL_PREFIX="$PWD/deps" \
+            -DCMAKE_BUILD_TYPE=Release -DOSAL_SYSTEM_BSPTYPE=generic-linux \
+            -DOSAL_OMIT_DEPRECATED=TRUE -DENABLE_UNIT_TESTS=ON -DOSAL_CONFIG_DEBUG_PERMISSIVE_MODE=ON
+          cmake --build osal-build --target install -j4
+          cmake -S qcbor -B qcbor-build -G Ninja -DCMAKE_INSTALL_PREFIX="$PWD/deps" \
+            -DCMAKE_INSTALL_LIBDIR=lib -DBUILD_SHARED_LIBS=ON
+          cmake --build qcbor-build --target install -j4
+      - name: Build standalone BPLib and its tests
+        run: |
+          cmake -S source -B build -G Ninja -DCMAKE_BUILD_TYPE=${{ matrix.buildtype }} \
+            -DBPLIB_OS_LAYER=OSAL -DBPLIB_ENABLE_UNIT_TESTS=ON \
+            -DNasaOsal_DIR="$PWD/deps/lib/cmake" -DQCBOR_INCLUDE_DIRS="$PWD/deps/include" \
+            -DCMAKE_C_FLAGS="-I$PWD/deps/include" -DCMAKE_EXE_LINKER_FLAGS="-L$PWD/deps/lib"
+          cmake --build build -j4
+      - name: Require the component and functional runners
+        run: |
+          export LD_LIBRARY_PATH="$PWD/deps/lib"
+          ctest --test-dir build -N | grep -F 'functional-bplib_sanity-testrunner'
+          ctest --test-dir build --no-tests=error --output-on-failure --timeout 120 | tee ctest.log
+          tail -3 ctest.log >> "$GITHUB_STEP_SUMMARY"
+      - name: Report instrumented BPLib line and branch coverage
+        if: matrix.buildtype == 'Debug'
+        run: |
+          gcovr build --root . --filter 'source/' --print-summary --xml-pretty -o coverage.xml | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Preserve test and coverage evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bplib-${{ matrix.buildtype }}
+          path: |
+            ctest.log
+            coverage.xml
+            build/Testing/Temporary/LastTest.log
