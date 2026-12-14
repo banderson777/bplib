@@ -110,7 +110,9 @@ void Test_BPLib_ARP_ProcessNewCcs_Nominal(void)
 void Test_BPLib_ARP_ProcessInProgressCcs_Nominal(void)
 {
     BPLib_Instance_t        Instance;
-    BPLib_CT_OpenCcs_t      InProgressCcs;
+    /* Each input contains three values. Zero the unused range capacity
+     * and copy only the bytes owned by each fixture. */
+    BPLib_CT_OpenCcs_t      InProgressCcs = {0};
     uint8_t                 SequenceCollection;
     uint64_t                AcceptedSeqRange[3] = {1, 3, 5};
     uint64_t                RefusedSeqRange[3]  = {2, 4, 6};
@@ -141,7 +143,7 @@ void Test_BPLib_ARP_ProcessInProgressCcs_Nominal(void)
 
     memcpy(InProgressCcs.BundleSeqCollections[BPLib_CT_CustodyAccepted_Idx].SeqRange,
             AcceptedSeqRange,
-            sizeof(uint64_t) * BPLIB_CT_MAX_SEQ_RANGE_LEN);
+            sizeof(AcceptedSeqRange));
 
     InProgressCcs.BundleSeqCollections[BPLib_CT_CustodyAccepted_Idx].SeqRangeLen     = 3;
     InProgressCcs.BundleSeqCollections[BPLib_CT_CustodyAccepted_Idx].LastSeqNumAdded = 5;
@@ -154,7 +156,7 @@ void Test_BPLib_ARP_ProcessInProgressCcs_Nominal(void)
 
     memcpy(InProgressCcs.BundleSeqCollections[BPLib_CT_CustodyRefused_Idx].SeqRange,
             RefusedSeqRange,
-            sizeof(uint64_t) * BPLIB_CT_MAX_SEQ_RANGE_LEN);
+            sizeof(RefusedSeqRange));
 
     InProgressCcs.BundleSeqCollections[BPLib_CT_CustodyRefused_Idx].SeqRangeLen     = 3;
     InProgressCcs.BundleSeqCollections[BPLib_CT_CustodyRefused_Idx].LastSeqNumAdded = 6;

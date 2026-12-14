@@ -143,6 +143,7 @@ BPLib_Status_t BPLib_STOR_GarbageCollect(BPLib_Instance_t *Inst)
     return UT_GenStub_GetReturnValue(BPLib_STOR_GarbageCollect, BPLib_Status_t);
 }
 
+/** Record a bounded reclaim request and return the configured test status. */
 BPLib_Status_t BPLib_STOR_ReclaimReleased(BPLib_Instance_t *Inst)
 {
     UT_GenStub_SetupReturnBuffer(BPLib_STOR_ReclaimReleased, BPLib_Status_t);
@@ -272,6 +273,7 @@ void BPLib_STOR_UpdateHkPkt(BPLib_Instance_t *Inst)
     UT_GenStub_Execute(BPLib_STOR_UpdateHkPkt, Basic, NULL);
 }
 
+/** Expose the submitted custody batch to the test framework without writing SQLite. */
 BPLib_Status_t BPLib_STOR_CommitCustodyBatch(BPLib_Instance_t *Inst, BPLib_STOR_CtUpdateBatch_t *Batch)
 {
     UT_GenStub_SetupReturnBuffer(BPLib_STOR_CommitCustodyBatch, BPLib_Status_t);

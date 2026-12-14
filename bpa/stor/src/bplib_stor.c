@@ -822,11 +822,14 @@ static BPLib_Status_t BPLib_STOR_Collect(BPLib_Instance_t* Inst, bool FullPass)
     return FirstError;
 }
 
+/** Run the periodic full cleanup, including expiration. Return the first storage failure. */
 BPLib_Status_t BPLib_STOR_GarbageCollect(BPLib_Instance_t* Inst)
 {
     return BPLib_STOR_Collect(Inst, true);
 }
 
+/** Reclaim released rows between full sweeps without running the expiration scan.
+ * The shared collector owns the storage lock and applies the batch limit. */
 BPLib_Status_t BPLib_STOR_ReclaimReleased(BPLib_Instance_t* Inst)
 {
     return BPLib_STOR_Collect(Inst, false);
@@ -897,6 +900,9 @@ BPLib_Status_t BPLib_STOR_AddToCustodialUpdateBatch(BPLib_Instance_t *Inst, uint
     return Status;
 }
 
+/** Serialize this caller-owned custody batch with storage updates. Call without
+ * holding the storage lock. Return the SQL status so the caller can retain
+ * in-memory custody on failure. Neither pointer may be null. */
 BPLib_Status_t BPLib_STOR_CommitCustodyBatch(BPLib_Instance_t *Inst, BPLib_STOR_CtUpdateBatch_t *Batch)
 {
     if (Inst == NULL || Batch == NULL) return BPLIB_NULL_PTR_ERROR;

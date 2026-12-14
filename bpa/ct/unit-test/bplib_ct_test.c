@@ -765,6 +765,8 @@ void Test_BPLib_CT_ProcessCcs_UnknownBundle(void)
     UtAssert_EQ(uint32_t, BplibInst.Ct.BundleCountInCustody, BPLIB_CT_DB_MAX_ENTRIES - 1);
 }
 
+/** Bound CCS accumulation by the configured trigger and one quarter of the retry timeout.
+ * The contact retransmit setting must remain unchanged. */
 void Test_BPLib_CT_AckBudget(void)
 {
     BPLib_CustodyBlockData_t Block = {0};

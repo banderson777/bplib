@@ -185,12 +185,14 @@ void Test_BPA_EM_SendEvent_ExpandedTextError(void)
 {
     BPLib_Status_t Status;
 
-    /* Pass in Spec value that will cause vsprintf 
-        to return a negative (failure) value */
+    /* The library must reject NULL without passing it to libc or changing
+     * the previously published event. */
+    context_BPA_EVP_SendEvent.EventID = 17;
     Status = BPLIB_UNKNOWN;
     Status = BPLib_EM_SendEvent(42, BPLib_EM_EventType_INFORMATION, NULL, NULL);
 
     UtAssert_EQ(BPLib_Status_t, Status, BPLIB_EM_EXPANDED_TEXT_ERROR);
+    UtAssert_EQ(uint16_t, context_BPA_EVP_SendEvent.EventID, 17);
 }
 
 void TestBplibEm_Register(void)

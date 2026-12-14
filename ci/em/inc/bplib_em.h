@@ -62,11 +62,13 @@ BPLib_Status_t BPLib_EM_Init(void);
 
 /**
   * \brief   Platform-independent software event generation
-  * \details Description
-  *          Platform-independent routine generation of a software event
-  * \return  Execution status
-  * \retval  BPLIB_SUCCESS (0): Event was successful generated
-  * \retval  BPLIB_EM_EXPANDED_TEXT_ERROR (-14u): An error occured when using vsprintf
+  * \details Format a bounded event and deliver it through the initialized
+  *          platform callback. Longer text is truncated to fit the event buffer.
+  * \param EventID Platform event identifier.
+  * \param EventType Event severity.
+  * \param EventText Trusted printf format. Pass external strings as data via %s.
+  * \retval BPLIB_SUCCESS Formatting succeeded and the callback was invoked.
+  * \retval BPLIB_EM_EXPANDED_TEXT_ERROR Null format or formatting failure.
   */
 BPLib_Status_t BPLib_EM_SendEvent(uint16_t EventID, BPLib_EM_EventType_t EventType, char const* EventText, ...);
 

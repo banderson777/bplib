@@ -56,6 +56,13 @@ BPLib_Status_t BPLib_EM_SendEvent(uint16_t EventID, BPLib_EM_EventType_t EventTy
     // Default to success status
     Status = BPLIB_SUCCESS;
 
+    /* A null printf format is undefined behavior. Reject it before the
+     * variadic call and do not publish an event on a formatting failure. */
+    if (Spec == NULL)
+    {
+        return BPLIB_EM_EXPANDED_TEXT_ERROR;
+    }
+
     // Gather conversion specifiers from remaining arguments
     va_start(EventTextArgPtr, Spec);
     ExpandedLength = vsnprintf(ExpandedEventText, BPLIB_EM_EXPANDED_EVENT_SIZE, Spec, EventTextArgPtr);

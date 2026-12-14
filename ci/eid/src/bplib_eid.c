@@ -24,6 +24,7 @@
 
 #include "bplib_eid.h"
 #include <stdio.h>
+#include <inttypes.h>
 
 /* =========== */
 /* Global Data */
@@ -331,6 +332,8 @@ bool BPLib_EID_PatternsAreMatch(BPLib_EID_Pattern_t* PatternActual, BPLib_EID_Pa
             PatternActual->MinService   == PatternReference->MinService);
 }
 
+/** Format bounded diagnostics for unsigned IPN ranges. Preserve a terminating
+ * NUL for every nonempty destination, including truncated constant labels. */
 void BPLib_EID_GetPatternString(BPLib_EID_Pattern_t* Pattern, char* StrBuf, size_t StrLen)
 {
     if (Pattern == NULL || StrBuf == NULL)
@@ -340,36 +343,38 @@ void BPLib_EID_GetPatternString(BPLib_EID_Pattern_t* Pattern, char* StrBuf, size
 
     if (Pattern->Scheme == BPLIB_EID_SCHEME_DTN)
     {
-        strncpy(StrBuf, "dtn:none", StrLen);
+        snprintf(StrBuf, StrLen, "%s", "dtn:none");
     }
     else if (Pattern->Scheme == BPLIB_EID_SCHEME_IPN)
     {
         if (Pattern->IpnSspFormat == BPLIB_EID_IPN_SSP_FORMAT_TWO_DIGIT)
         {
-            snprintf(StrBuf, StrLen, "ipn:[%ld-%ld].[%ld-%ld]",
+            snprintf(StrBuf, StrLen, "ipn:[%" PRIu64 "-%" PRIu64 "].[%" PRIu64 "-%" PRIu64 "]",
                         Pattern->MinNode, Pattern->MaxNode, 
                         Pattern->MinService, Pattern->MaxService);
         }
         else if (Pattern->IpnSspFormat == BPLIB_EID_IPN_SSP_FORMAT_THREE_DIGIT)
         {
-            snprintf(StrBuf, StrLen, "ipn:[%ld-%ld].[%ld-%ld].[%ld-%ld]",
+            snprintf(StrBuf, StrLen, "ipn:[%" PRIu64 "-%" PRIu64 "].[%" PRIu64 "-%" PRIu64 "].[%" PRIu64 "-%" PRIu64 "]",
                         Pattern->MinAllocator, Pattern->MaxAllocator,
                         Pattern->MinNode, Pattern->MaxNode, 
                         Pattern->MinService, Pattern->MaxService);            
         }
         else
         {
-            strncpy(StrBuf, "INVALID EID", StrLen);
+            snprintf(StrBuf, StrLen, "%s", "INVALID EID");
         }
     }
     else
     {
-        strncpy(StrBuf, "INVALID EID", StrLen);
+        snprintf(StrBuf, StrLen, "%s", "INVALID EID");
     }
 
     return;
 }
 
+/** Render either IPN encoding without narrowing the 64-bit components.
+ * Truncation follows snprintf for both numeric addresses and literal labels. */
 void BPLib_EID_GetString(BPLib_EID_t* EID, char* StrBuf, size_t StrLen)
 {
     if (EID == NULL || StrBuf == NULL)
@@ -379,26 +384,26 @@ void BPLib_EID_GetString(BPLib_EID_t* EID, char* StrBuf, size_t StrLen)
 
     if (EID->Scheme == BPLIB_EID_SCHEME_DTN)
     {
-        strncpy(StrBuf, "dtn:none", StrLen);
+        snprintf(StrBuf, StrLen, "%s", "dtn:none");
     }
     else if (EID->Scheme == BPLIB_EID_SCHEME_IPN)
     {
         if (EID->IpnSspFormat == BPLIB_EID_IPN_SSP_FORMAT_TWO_DIGIT)
         {
-            snprintf(StrBuf, StrLen, "ipn:%ld.%ld", EID->Node, EID->Service);
+            snprintf(StrBuf, StrLen, "ipn:%" PRIu64 ".%" PRIu64, EID->Node, EID->Service);
         }
         else if (EID->IpnSspFormat == BPLIB_EID_IPN_SSP_FORMAT_THREE_DIGIT)
         {
-            snprintf(StrBuf, StrLen, "ipn:%ld.%ld.%ld", EID->Allocator, EID->Node, EID->Service);          
+            snprintf(StrBuf, StrLen, "ipn:%" PRIu64 ".%" PRIu64 ".%" PRIu64, EID->Allocator, EID->Node, EID->Service);
         }
         else
         {
-            strncpy(StrBuf, "INVALID EID", StrLen);
+            snprintf(StrBuf, StrLen, "%s", "INVALID EID");
         }
     }
     else
     {
-        strncpy(StrBuf, "INVALID EID", StrLen);
+        snprintf(StrBuf, StrLen, "%s", "INVALID EID");
     }
 
     return;

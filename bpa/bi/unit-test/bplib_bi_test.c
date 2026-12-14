@@ -29,7 +29,8 @@
 void Test_BPLib_BI_RecvFullBundleIn_NullInputErrors(void)
 {
     BPLib_Instance_t instance;
-    char BundleIn[32];
+    /* The decoder is stubbed. Keep the borrowed input deterministic. */
+    char BundleIn[32] = {0};
     size_t Size = 0;
 
     // Test the NULL pointer checks.
@@ -50,7 +51,7 @@ void Test_BPLib_BI_RecvFullBundleIn_MemAllocError(void)
 {
     BPLib_Status_t ReturnStatus;
     BPLib_Instance_t Instance;
-    char BundleIn[32];
+    char BundleIn[32] = {0};
     size_t Size = 0;
 
     UT_SetDefaultReturnValue(UT_KEY(BPLib_MEM_BundleAlloc), (UT_IntReturn_t) NULL);
@@ -70,8 +71,8 @@ void Test_BPLib_BI_RecvFullBundleIn_LenErr(void)
 {
     BPLib_Status_t ReturnStatus;
     BPLib_Instance_t Instance;
-    BPLib_Bundle_t AllocatedBundleMem;
-    char BundleIn[32];
+    BPLib_Bundle_t AllocatedBundleMem = {0};
+    char BundleIn[32] = {0};
     size_t Size = 0;
 
     UT_SetDefaultReturnValue(UT_KEY(BPLib_MEM_BundleAlloc), (UT_IntReturn_t) &AllocatedBundleMem);
@@ -94,8 +95,8 @@ void Test_BPLib_BI_RecvFullBundleIn_HopErr(void)
 {
     BPLib_Status_t ReturnStatus;
     BPLib_Instance_t Instance;
-    BPLib_Bundle_t AllocatedBundleMem;
-    char BundleIn[32];
+    BPLib_Bundle_t AllocatedBundleMem = {0};
+    char BundleIn[32] = {0};
     size_t Size = 0;
 
     UT_SetDefaultReturnValue(UT_KEY(BPLib_MEM_BundleAlloc), (UT_IntReturn_t) &AllocatedBundleMem);
@@ -119,8 +120,8 @@ void Test_BPLib_BI_RecvFullBundleIn_BlkErr(void)
 {
     BPLib_Status_t ReturnStatus;
     BPLib_Instance_t Instance;
-    BPLib_Bundle_t AllocatedBundleMem;
-    char BundleIn[32];
+    BPLib_Bundle_t AllocatedBundleMem = {0};
+    char BundleIn[32] = {0};
     size_t Size = 0;
 
     UT_SetDefaultReturnValue(UT_KEY(BPLib_MEM_BundleAlloc), (UT_IntReturn_t) &AllocatedBundleMem);
@@ -144,8 +145,8 @@ void Test_BPLib_BI_RecvFullBundleIn_UnintellErr(void)
 {
     BPLib_Status_t ReturnStatus;
     BPLib_Instance_t Instance;
-    BPLib_Bundle_t AllocatedBundleMem;
-    char BundleIn[32];
+    BPLib_Bundle_t AllocatedBundleMem = {0};
+    char BundleIn[32] = {0};
     size_t Size = 0;
 
     UT_SetDefaultReturnValue(UT_KEY(BPLib_MEM_BundleAlloc), (UT_IntReturn_t) &AllocatedBundleMem);
@@ -168,7 +169,7 @@ void Test_BPLib_BI_RecvFullBundleIn_ExpireErr(void)
 {
     BPLib_Status_t ReturnStatus;
     BPLib_Instance_t Instance;
-    char BundleIn[32];
+    char BundleIn[32] = {0};
     size_t Size = 0;
 
     UT_SetDefaultReturnValue(UT_KEY(BPLib_MEM_BundleAlloc), (UT_IntReturn_t) &DeserializedBundle);
@@ -195,7 +196,7 @@ void Test_BPLib_BI_RecvFullBundleIn_Nominal(void)
 {
     BPLib_Status_t ReturnStatus;
     BPLib_Instance_t Instance;
-    char BundleIn[32];
+    char BundleIn[32] = {0};
     size_t Size = 0;
 
     UT_SetDefaultReturnValue(UT_KEY(BPLib_MEM_BundleAlloc), (UT_IntReturn_t) &DeserializedBundle);
@@ -216,7 +217,7 @@ void Test_BPLib_BI_RecvFullBundleIn_IdErr(void)
 {
     BPLib_Status_t ReturnStatus;
     BPLib_Instance_t Instance;
-    char BundleIn[32];
+    char BundleIn[32] = {0};
     size_t Size = 0;
 
 
@@ -230,7 +231,7 @@ void Test_BPLib_BI_RecvFullBundleIn_Invalid(void)
 {
     BPLib_Status_t ReturnStatus;
     BPLib_Instance_t Instance;
-    char BundleIn[32];
+    char BundleIn[32] = {0};
     size_t Size = 0;
 
     DeserializedBundle.blocks.PayloadHeader.BlockType = BPLib_BlockType_Reserved;
@@ -254,7 +255,7 @@ void Test_BPLib_BI_RecvFullBundleIn_JobFail(void)
 {
     BPLib_Status_t ReturnStatus;
     BPLib_Instance_t Instance;
-    char BundleIn[32];
+    char BundleIn[32] = {0};
     size_t Size = 0;
     
     UT_SetDefaultReturnValue(UT_KEY(BPLib_MEM_BundleAlloc), (UT_IntReturn_t) &DeserializedBundle);
@@ -416,7 +417,9 @@ void Test_BPLib_BI_BlobCopyOut_InputBundleBlobNullError(void)
 void Test_BPLib_BI_BlobCopyOut_OutputBundleBufNullError(void)
 {
     BPLib_Status_t ReturnStatus;
-    BPLib_Bundle_t InputBundle;
+    /* Supply a real blob so only the intended output argument is null. */
+    BPLib_MEM_Block_t blob = {0};
+    BPLib_Bundle_t InputBundle = {.blob = &blob};
     uint8_t OutputBuffer[2048];
     size_t OutputSize;
 
@@ -432,7 +435,9 @@ void Test_BPLib_BI_BlobCopyOut_OutputBundleBufNullError(void)
 void Test_BPLib_BI_BlobCopyOut_OutputSizeBufNullError(void)
 {
     BPLib_Status_t ReturnStatus;
-    BPLib_Bundle_t InputBundle;
+    /* Supply a real blob so only the intended output argument is null. */
+    BPLib_MEM_Block_t blob = {0};
+    BPLib_Bundle_t InputBundle = {.blob = &blob};
     uint8_t OutputBuffer[2048];
 
     ReturnStatus = BPLib_BI_BlobCopyOut(&InputBundle,

@@ -730,6 +730,7 @@ void Test_BPLib_CLA_ContactTeardown_Nominal(void)
     UtAssert_STUB_COUNT(BPLib_STOR_StoreBundle, 1);
 }
 
+/** On teardown, free the queued retry copy without storing the durable subject twice. */
 void Test_BPLib_CLA_ContactTeardown_CustodyRetry(void)
 {
     BPLib_Instance_t Inst;
@@ -745,6 +746,7 @@ void Test_BPLib_CLA_ContactTeardown_CustodyRetry(void)
     UtAssert_STUB_COUNT(BPLib_STOR_StoreBundle, 0);
 }
 
+/** A reserved retry also needs exactly one egress completion before releasing the copy. */
 void Test_BPLib_CLA_ContactTeardown_ReservedRetry(void)
 {
     BPLib_Instance_t Inst;

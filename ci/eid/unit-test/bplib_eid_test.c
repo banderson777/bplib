@@ -450,7 +450,8 @@ void Test_BPLib_EID_IsMatch_MismatchService_Error(void)
 
 void Test_BPLib_EID_NodeIsMatch_Null(void)
 {
-    BPLib_EID_t EID;
+    /* Only the null argument should determine this rejection. */
+    BPLib_EID_t EID = {0};
 
     UtAssert_BOOL_FALSE(BPLib_EID_NodeIsMatch(NULL, &EID));
     UtAssert_BOOL_FALSE(BPLib_EID_NodeIsMatch(&EID, NULL));
@@ -1037,6 +1038,31 @@ void Test_BPLib_EID_GetPatternString_InvScheme(void)
     UtAssert_STRINGBUF_EQ(StrBuf, BPLIB_MAX_STR_LENGTH, "INVALID EID", BPLIB_MAX_STR_LENGTH);
 }
 
+/** Check zero capacity, truncation, the untouched guard byte and unsigned
+ * formatting at the maximum representable value for both diagnostic APIs. */
+void Test_BPLib_EID_TextBoundaries(void)
+{
+    BPLib_EID_t eid = {.Scheme = BPLIB_EID_SCHEME_DTN};
+    BPLib_EID_Pattern_t pattern = {.Scheme = BPLIB_EID_SCHEME_DTN};
+    char text[128] = "XXXX";
+    BPLib_EID_GetString(&eid, text, 0);
+    UtAssert_INT32_EQ(text[0], 'X');
+    BPLib_EID_GetString(&eid, text, 3);
+    UtAssert_INT32_EQ(text[2], 0);
+    UtAssert_INT32_EQ(text[3], 'X');
+    BPLib_EID_GetPatternString(&pattern, text, 1);
+    UtAssert_INT32_EQ(text[0], 0);
+    UtAssert_INT32_EQ(text[1], 't');
+
+    eid.Scheme = pattern.Scheme = BPLIB_EID_SCHEME_IPN;
+    eid.IpnSspFormat = pattern.IpnSspFormat = BPLIB_EID_IPN_SSP_FORMAT_TWO_DIGIT;
+    eid.Node = pattern.MaxNode = UINT64_MAX;
+    BPLib_EID_GetString(&eid, text, sizeof(text));
+    UtAssert_STRINGBUF_EQ(text, sizeof(text), "ipn:18446744073709551615.0", sizeof(text));
+    BPLib_EID_GetPatternString(&pattern, text, sizeof(text));
+    UtAssert_STRINGBUF_EQ(text, sizeof(text), "ipn:[0-18446744073709551615].[0-0]", sizeof(text));
+}
+
 void Test_BPLib_EID_GetString_Null(void)
 {
     BPLib_EID_t EID;
@@ -1185,6 +1211,7 @@ void TestBplibEid_Register(void)
     ADD_TEST(Test_BPLib_EID_GetPatternString_InvFormat);
     ADD_TEST(Test_BPLib_EID_GetPatternString_InvScheme);
 
+    ADD_TEST(Test_BPLib_EID_TextBoundaries);
     ADD_TEST(Test_BPLib_EID_GetString_Null);
     ADD_TEST(Test_BPLib_EID_GetString_Dtn);
     ADD_TEST(Test_BPLib_EID_GetString_Ipn2);

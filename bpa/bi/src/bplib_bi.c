@@ -23,6 +23,7 @@
 */
 
 #include "bplib_bi.h"
+#include <inttypes.h>
 #include "bplib_cbor.h"
 #include "bplib_qm.h"
 #include "bplib_as.h"
@@ -309,7 +310,9 @@ BPLib_Status_t BPLib_BI_BlobCopyOut(BPLib_Bundle_t* StoredBundle,
 
 void BPLib_BI_GetBundleInfo(BPLib_Bundle_t *Bundle, char *StrBuf, size_t StrLen)
 {
-    char EidStr[BPLIB_MAX_STR_LENGTH];
+    /* Decode failures can leave the source unknown. Never format an
+     * uninitialized string if the EID provider writes no representation. */
+    char EidStr[BPLIB_MAX_STR_LENGTH] = {0};
 
     if (Bundle == NULL || StrBuf == NULL || StrLen == 0)
     {
@@ -318,7 +321,7 @@ void BPLib_BI_GetBundleInfo(BPLib_Bundle_t *Bundle, char *StrBuf, size_t StrLen)
 
     BPLib_EID_GetString(&(Bundle->blocks.PrimaryBlock.SrcEID), EidStr, BPLIB_MAX_STR_LENGTH);
 
-    snprintf(StrBuf, StrLen, "src_eid=%s, creation_time=%ld, seq_num=%ld", 
+    snprintf(StrBuf, StrLen, "src_eid=%s, creation_time=%" PRIu64 ", seq_num=%" PRIu64,
                 EidStr, Bundle->blocks.PrimaryBlock.Timestamp.CreateTime,
                 Bundle->blocks.PrimaryBlock.Timestamp.SequenceNumber);
 

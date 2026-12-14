@@ -207,7 +207,7 @@ bool BPLib_EID_PatternsAreMatch(BPLib_EID_Pattern_t* PatternActual, BPLib_EID_Pa
  *            represent that pattern's value
  * \param[in] Pattern (BPLib_EID_Pattern_t*) Pattern to turn into a string
  * \param[in] StrLen (size_t) Length of the string buffer
- * \param[out] StrBuf (char*) Pattern string to return
+ * \param[out] StrBuf (char*) Pattern string, NUL-terminated for valid inputs and positive capacity
  * \ref       BPLib_EID_Pattern_t
  */
 void BPLib_EID_GetPatternString(BPLib_EID_Pattern_t* Pattern, char* StrBuf, size_t StrLen);
@@ -216,9 +216,9 @@ void BPLib_EID_GetPatternString(BPLib_EID_Pattern_t* Pattern, char* StrBuf, size
  * \brief     Get an EID as a string
  * \details   Given an EID, generate a string with the correct formatting to
  *            represent that EID's value
- * \param[in] Pattern (BPLib_EID_t*) Pattern to turn into a string
+ * \param[in] EID (BPLib_EID_t*) Endpoint to turn into a string
  * \param[in] StrLen (size_t) Length of the string buffer
- * \param[out] StrBuf (char*) EID string to return
+ * \param[out] StrBuf (char*) EID string, NUL-terminated for valid inputs and positive capacity
  * \ref       BPLib_EID_t
  */
 void BPLib_EID_GetString(BPLib_EID_t* EID, char* StrBuf, size_t StrLen);
