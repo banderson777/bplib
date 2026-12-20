@@ -430,6 +430,8 @@ BPLib_Status_t BPLib_CT_UpdateBundle(BPLib_Instance_t* Inst, BPLib_Bundle_t *Bun
                     CtebPtr->BundleSeqId = SeqId;
                     CtebPtr->BundleSeqNum = SeqNum;
                     DbEntry->State = BPLib_CT_Transmitted;
+                    if (Inst->Ct.ObserveOffer != NULL)
+                        Inst->Ct.ObserveOffer(SeqId, SeqNum);
                     BPLAB("assignment", "id=%u contact=%u sid=%llu seq=%llu", (unsigned)DbEntry->BundleId,
                           (unsigned)Bundle->Meta.EgressID, (unsigned long long)SeqId, (unsigned long long)SeqNum);
                 }

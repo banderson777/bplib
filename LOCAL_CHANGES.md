@@ -127,3 +127,26 @@ A stale completion cannot rearm a released or stopped bundle. A batch
 finishing later cannot overwrite the individual attempt result. The legacy
 BPLib_CLA_Egress API uses buffer handoff as its only available completion
 point. Migrate adapters needing transport feedback to the paired API.
+
+## Late positive custody signals
+
+A successful storage commit can be followed by CTDB garbage collection
+before the next copy of a positive signal arrives. Under the custody lock
+the receiver now records the exact stream and sequence after commit.
+A lookup miss for a known, retired pair and disposition 1 has the same
+effect as a duplicate for an entry still marked transferred. The live
+lookup always takes precedence. Refusals, other lookup failures and
+unknown sequences keep the original handling.
+
+The per-instance history contains 256 tagged 64-bit bitmaps, one per
+indexed group of 64 sequence numbers. A different tag evicts the group.
+This bounds the table at 6,144 bytes on the native Linux build. Misses
+after eviction are reported. History cannot authorize storage operations.
+The optional ObserveOffer callback runs under the CT mutex after successful
+assignment, once per new offer. The native demo uses it to recognize exact
+offers from previous process generations. Rebuild the mission and all
+consumers together because the CT context layout changed.
+
+Trace builds expose retired_ack and missing with stream, number and
+disposition. See the integration repository's docs/wsl-custody-replay.md
+for the restart test and the correlation procedure.

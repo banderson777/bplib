@@ -311,6 +311,9 @@ static BPLib_Status_t BPLib_CT_CommitAccepted(BPLib_Instance_t *Inst, uint64_t S
     {
         BPLib_CT_DbEntry_t *Entry = NULL;
         uint32_t Id = Batch->BundleIDs[i];
+        /* A storage sweep can already have unlinked the entry while we
+         * were outside the CT mutex. The transaction is the authority. */
+        BPLib_CT_RememberRetired(&Inst->Ct, SeqId, Sequences[i]);
         BPLAB("release_committed", "id=%u sid=%llu seq=%llu", (unsigned)Id,
               (unsigned long long)SeqId, (unsigned long long)Sequences[i]);
         if (BPLib_CT_GetEntryFromCtdbWithSeq(&Inst->Ct, SeqId, Sequences[i], &Entry) == BPLIB_SUCCESS &&
@@ -376,6 +379,18 @@ BPLib_Status_t BPLib_CT_ProcessBundleSeqCollection(BPLib_Instance_t *Inst,
                                                             NextSeqNum, &DbEntry);
             if (TempStatus != BPLIB_SUCCESS || DbEntry == NULL)
             {
+                /* A second acceptance can arrive after garbage collection
+                 * or after a restart retired an outstanding offer. Never
+                 * apply that signal to a replacement offer or touch storage. */
+                if (TempStatus == BPLIB_NOT_FOUND_ERR && SeqRangeIdx % 2 == 0 &&
+                    SeqCollection->DispositionCode == BPLib_CT_CustodyAccepted &&
+                    BPLib_CT_WasRetired(&Inst->Ct, SeqCollection->SeqId, NextSeqNum))
+                {
+                    BPLAB("retired_ack", "sid=%llu seq=%llu disp=%d",
+                          (unsigned long long)SeqCollection->SeqId, (unsigned long long)NextSeqNum,
+                          (int)SeqCollection->DispositionCode);
+                    continue;
+                }
                 /* Excluded sequences can be ignored */
                 if (SeqRangeIdx % 2 != 0)
                 {
@@ -383,6 +398,9 @@ BPLib_Status_t BPLib_CT_ProcessBundleSeqCollection(BPLib_Instance_t *Inst,
                 }
                 else
                 {
+                    BPLAB("missing", "sid=%llu seq=%llu disp=%d",
+                          (unsigned long long)SeqCollection->SeqId, (unsigned long long)NextSeqNum,
+                          (int)SeqCollection->DispositionCode);
                     NotFoundErr = true;
                     Status = TempStatus == BPLIB_SUCCESS ? BPLIB_NOT_FOUND_ERR : TempStatus;
                 }

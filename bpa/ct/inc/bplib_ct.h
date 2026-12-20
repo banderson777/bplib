@@ -234,6 +234,18 @@ typedef struct
      * Zero (the default) disables the historical direct sequence format. */
     uint64_t LegacyCcsPeer;
 
+    /* Optional mission observer, called under Lock once per successful new
+     * assignment. It must not take storage locks or call back into CT. */
+    void (*ObserveOffer)(uint64_t Stream, uint64_t Number);
+    /* Exact late-acceptance history. One tagged bitmap covers 64 consecutive
+     * offers. Collisions evict history, never authorize a custody change. */
+    struct
+    {
+        uint64_t Stream;
+        uint64_t Group;
+        uint64_t Mask;
+    } Retired[256];
+
     size_t CurrDbSize;                                          /** \brief Number of entries in CTDB */
     size_t BundleCountInCustody;                                /** \brief Number of bundles in custody. Bundles may be in the CTDB but until they are stored they are not actually in custody */
     BPLib_RBT_Root_t SeqTreeRoot;                               /** \brief An RBT that allows for CTDB queries based on sequence ID/number */
@@ -241,6 +253,32 @@ typedef struct
 
     pthread_mutex_t Lock;                                     /** \brief Read/write lock on CTDB and open CCSs */
 } BPLib_CT_Context_t;
+
+/* Called under Ct.Lock, or during single-threaded mission recovery. Only
+ * committed releases or proven offers from a retired stream belong here. */
+static inline size_t BPLib_CT_HistoryIndex(uint64_t Stream, uint64_t Number)
+{
+    return (size_t)((Stream * 67u + Number / 64u) % 256u);
+}
+
+static inline void BPLib_CT_RememberRetired(BPLib_CT_Context_t *Ct, uint64_t Stream, uint64_t Number)
+{
+    size_t Index = BPLib_CT_HistoryIndex(Stream, Number);
+    if (Ct->Retired[Index].Stream != Stream || Ct->Retired[Index].Group != Number / 64u)
+    {
+        Ct->Retired[Index].Stream = Stream;
+        Ct->Retired[Index].Group = Number / 64u;
+        Ct->Retired[Index].Mask = 0;
+    }
+    Ct->Retired[Index].Mask |= UINT64_C(1) << (Number % 64u);
+}
+
+static inline bool BPLib_CT_WasRetired(const BPLib_CT_Context_t *Ct, uint64_t Stream, uint64_t Number)
+{
+    size_t Index = BPLib_CT_HistoryIndex(Stream, Number);
+    return Ct->Retired[Index].Stream == Stream && Ct->Retired[Index].Group == Number / 64u &&
+           (Ct->Retired[Index].Mask & (UINT64_C(1) << (Number % 64u))) != 0;
+}
 
 /*
 ** Exported Functions
