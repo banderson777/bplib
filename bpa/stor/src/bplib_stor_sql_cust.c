@@ -211,11 +211,22 @@ BPLib_Status_t BPLib_SQL_UpdateCustodialBundles(BPLib_Instance_t *Inst, BPLib_ST
     sqlite3 *db = Inst->BundleStorage.db;
     size_t NumEgressed = 0;
     BPLib_SQL_CustodyStatements_t Statements = {0};
-    SQL_Status_t Status = sqlite3_prepare_v2(db, TriggerRetransmitSQL, -1, &Statements.Start, NULL);
-    if (Status == SQLITE_OK)
-        Status = sqlite3_prepare_v2(db, StopRetransmitSQL, -1, &Statements.Stop, NULL);
-    if (Status == SQLITE_OK)
-        Status = sqlite3_prepare_v2(db, MarkForDeletionSQL, -1, &Statements.Delete, NULL);
+    /* Most acceptance batches only mark releases. Compile each needed
+     * operation once, before opening the transaction. */
+    SQL_Status_t Status = SQLITE_OK;
+    for (size_t i = 0; i < Batch->Size && Status == SQLITE_OK; ++i)
+    {
+        sqlite3_stmt **Slot;
+        const char *Sql;
+        switch (Batch->Ops[i])
+        {
+            case BPLIB_CT_START_RETRANSMIT: Slot = &Statements.Start; Sql = TriggerRetransmitSQL; break;
+            case BPLIB_CT_STOP_RETRANSMIT: Slot = &Statements.Stop; Sql = StopRetransmitSQL; break;
+            case BPLIB_CT_MARK_DELETE: Slot = &Statements.Delete; Sql = MarkForDeletionSQL; break;
+            default: Status = SQLITE_MISUSE; continue;
+        }
+        if (*Slot == NULL) Status = sqlite3_prepare_v2(db, Sql, -1, Slot, NULL);
+    }
     if (Status == SQLITE_OK)
         Status = BPLib_SQL_UpdateCustodialBundlesImpl(db, Batch, &NumEgressed, &Statements);
     sqlite3_finalize(Statements.Delete);
@@ -262,9 +273,9 @@ SQL_Status_t BPLib_SQL_UpdateCustodialBundlesImpl(sqlite3 *db, BPLib_STOR_CtUpda
     if (Status != SQLITE_OK) goto rollback;
     return SQLITE_OK;
 rollback:
-    sqlite3_reset(Statements->Delete);
-    sqlite3_reset(Statements->Stop);
-    sqlite3_reset(Statements->Start);
+    if (Statements->Delete) sqlite3_reset(Statements->Delete);
+    if (Statements->Stop) sqlite3_reset(Statements->Stop);
+    if (Statements->Start) sqlite3_reset(Statements->Start);
     if (!sqlite3_get_autocommit(db) && sqlite3_exec(db, "ROLLBACK;", NULL, NULL, NULL) != SQLITE_OK)
         fprintf(stderr, "Failed to roll back custody batch: %s\n", sqlite3_errmsg(db));
     *NumEgressed = 0;

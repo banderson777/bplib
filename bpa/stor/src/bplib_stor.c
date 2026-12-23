@@ -782,9 +782,15 @@ static BPLib_Status_t BPLib_STOR_Collect(BPLib_Instance_t* Inst, bool FullPass)
         }
     }
 
-    /* Storage just dropped to 0 bundles stored - trigger automatic cleanup */
+    /* Keep a database rewrite off the short release path. The delete
+     * and its accounting have already committed. Check for new arrivals
+     * under the same lock before a later full pass runs VACUUM. */
     if ((NumDiscarded > 0 || NumExpired > 0) && CacheInst->BundleCountStored == 0)
+        CacheInst->CompactPending = true;
+    if (FullPass && CacheInst->CompactPending && CacheInst->BundleCountStored == 0)
     {
+        /* One automatic attempt per drain, including on failure. */
+        CacheInst->CompactPending = false;
         BPLib_EM_SendEvent(BPLIB_STOR_AUTO_CLEAN_START_INF_EID, BPLib_EM_EventType_INFORMATION,
                             "Automatic storage cleanup triggered, this could take a minute...");
 
@@ -871,6 +877,7 @@ BPLib_Status_t BPLib_STOR_Cleanup(BPLib_Instance_t* Inst)
     STORAGE_LOCK(&(Inst->BundleStorage.lock));
 
     Status = BPLib_SQL_Cleanup(Inst);
+    if (Status == BPLIB_SUCCESS) Inst->BundleStorage.CompactPending = false;
 
     pthread_mutex_unlock(&(Inst->BundleStorage.lock));
     

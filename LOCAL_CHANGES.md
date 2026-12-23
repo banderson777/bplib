@@ -222,3 +222,20 @@ and retries. There is no change to SQLite transactions or wire data.
 
 See integration/storage_error_regression.c and docs/wsl-ltp-drain.md
 in the integration repository for rollback, replay and timing tests.
+
+## Custody release and automatic storage compaction
+
+A short reclaim pass still commits deletion and accounts for each
+released row. If this empties the store, it schedules automatic VACUUM
+for a full collection that sees the store empty under the storage lock.
+New arrivals postpone compaction. Successful explicit cleanup clears the
+request. The flag is volatile, so a restart may leave reusable free pages
+until the next drain or an explicit cleanup. A failed automatic attempt
+reports its error and waits for a new drain or explicit cleanup.
+
+Custody batches prepare only the SQL operations present before BEGIN.
+All requested operations still share a single transaction. Rebuild
+consumers for the new BundleStorage.CompactPending field. The integration
+storage error regressions trace actual VACUUM calls, inject statement and
+commit failures, and check arrivals before full collection. See
+docs/wsl-ltp-tail.md in the integration repository.

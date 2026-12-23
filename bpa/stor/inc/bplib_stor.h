@@ -97,6 +97,7 @@ struct BPLib_BundleCache
 
     /* Storage-related MIB reports */
     uint32_t BundleCountStored;
+    bool     CompactPending; /* Storage lock. Deferred until an empty full pass. */
     size_t   BytesStorageInUse;
     size_t   StorageSize;
 };
@@ -263,11 +264,9 @@ BPLib_Status_t BPLib_STOR_EgressForID(BPLib_Instance_t* Inst, uint32_t EgressID,
  * \brief Perform storage garbage collection operations
  *
  *  \par Description
- *       If no active ingress or egress operation is detected, search storage for bundles 
- *       to discard based on either expiration (bundles have exceeded their lifetime) or 
- *       based on egress (bundles have been successfully egressed from this node). If 
- *       the stored bundle count drops to 0 as a result of these operations, a storage
- *       cleanup operation is automatically triggered. The latest database size is also
+ *       Reclaim released rows and check expiration when idle or requested by custody.
+ *       A full pass attempts pending automatic compaction only while the store is
+ *       empty, including after a previous short reclaim. The latest database size is also
  *       queried by this operation.
  *
  *  \par Assumptions, External Events, and Notes:
@@ -279,7 +278,8 @@ BPLib_Status_t BPLib_STOR_EgressForID(BPLib_Instance_t* Inst, uint32_t EgressID,
  */
 BPLib_Status_t BPLib_STOR_GarbageCollect(BPLib_Instance_t* Inst);
 
-/** Reclaim one indexed batch of released rows without scanning for expiration. */
+/** Reclaim one indexed batch of released rows without scanning for expiration.
+ * Defer automatic compaction to a full empty pass. */
 BPLib_Status_t BPLib_STOR_ReclaimReleased(BPLib_Instance_t* Inst);
 
 /**
