@@ -203,3 +203,22 @@ The caller should wake egress only on a true return.
 The integration custody_regression checks the clock boundary, contact
 isolation, inactive collections, submission failure and periodic retry.
 See docs/wsl-ltp-admission.md in the integration repository.
+
+## Notify the scheduler on committed custody drain
+
+The optional Ct.NotifyDrained callback lets the mission request an
+early maintenance pass after accepting custody signals. Install it
+after BPLib_CT_Init and before starting workers. Initialization clears
+the pointer. Rebuild all BPLib consumers together because this changes
+the public custody context layout.
+
+A positive acceptance must commit and a matching live entry must
+reduce the custody count to zero. The collection coalesces notifications
+across batches and checks the count again before dropping the mutex.
+The callback runs outside the custody and storage locks. It is a
+scheduling hint only. Maintenance must recheck the store because new
+work may arrive. Normal reclamation is still needed for races, recovery
+and retries. There is no change to SQLite transactions or wire data.
+
+See integration/storage_error_regression.c and docs/wsl-ltp-drain.md
+in the integration repository for rollback, replay and timing tests.

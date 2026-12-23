@@ -238,6 +238,10 @@ typedef struct
     /* Optional mission observer, called under Lock once per successful new
      * assignment. It must not take storage locks or call back into CT. */
     void (*ObserveOffer)(uint64_t Stream, uint64_t Number);
+    /* Optional scheduler hint. Install before starting workers. A committed
+     * acceptance drained the custody count. Runs outside CT and storage
+     * locks. New work may already have arrived, so recheck before cleanup. */
+    void (*NotifyDrained)(void);
     /* Exact late-acceptance history. One tagged bitmap covers 64 consecutive
      * offers. Collisions evict history, never authorize a custody change. */
     struct

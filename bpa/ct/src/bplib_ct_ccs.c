@@ -307,7 +307,8 @@ void BPLib_CT_BuildAndSendOpenCcs_Impl(BPLib_Instance_t* Instance, BPLib_CT_Open
 /* Called with the CT lock held. Never hold it across SQLite work or
  * retain entry pointers across unlock. Publish transfers only after commit. */
 static BPLib_Status_t BPLib_CT_CommitAccepted(BPLib_Instance_t *Inst, uint64_t SeqId,
-                                             BPLib_STOR_CtUpdateBatch_t *Batch, const uint64_t *Sequences)
+                                             BPLib_STOR_CtUpdateBatch_t *Batch, const uint64_t *Sequences,
+                                             bool *Drained)
 {
     pthread_mutex_unlock(&Inst->Ct.Lock);
     BPLib_Status_t Status = BPLib_STOR_CommitCustodyBatch(Inst, Batch);
@@ -326,7 +327,11 @@ static BPLib_Status_t BPLib_CT_CommitAccepted(BPLib_Instance_t *Inst, uint64_t S
         if (BPLib_CT_GetEntryFromCtdbWithSeq(&Inst->Ct, SeqId, Sequences[i], &Entry) == BPLIB_SUCCESS &&
             Entry != NULL && Entry->BundleId == Id && Entry->State != BPLib_CT_Transferred)
         {
-            if (Entry->State != BPLib_CT_Initialized) Inst->Ct.BundleCountInCustody--;
+            if (Entry->State != BPLib_CT_Initialized)
+            {
+                Inst->Ct.BundleCountInCustody--;
+                if (Inst->Ct.BundleCountInCustody == 0) *Drained = true;
+            }
             Entry->State = BPLib_CT_Transferred;
             BPLAB("release", "id=%u sid=%llu seq=%llu", (unsigned)Id,
                   (unsigned long long)SeqId, (unsigned long long)Sequences[i]);
@@ -349,6 +354,8 @@ BPLib_Status_t BPLib_CT_ProcessBundleSeqCollection(BPLib_Instance_t *Inst,
     BPLib_Status_t Status = BPLIB_SUCCESS;
     BPLib_CT_DbEntry_t *DbEntry = NULL;
     bool NotFoundErr = false;
+    bool Drained = false;
+    void (*Notify)(void) = NULL;
     BPLib_STOR_CtUpdateBatch_t Accepted = {0};
     uint64_t Sequences[BPLIB_STOR_CT_BATCH_SIZE];
     uint32_t BundleId;
@@ -432,7 +439,7 @@ BPLib_Status_t BPLib_CT_ProcessBundleSeqCollection(BPLib_Instance_t *Inst,
                     Accepted.Ops[Accepted.Size++] = BPLIB_CT_MARK_DELETE;
                     if (Accepted.Size == BPLIB_STOR_CT_BATCH_SIZE)
                     {
-                        TempStatus = BPLib_CT_CommitAccepted(Inst, SeqCollection->SeqId, &Accepted, Sequences);
+                        TempStatus = BPLib_CT_CommitAccepted(Inst, SeqCollection->SeqId, &Accepted, Sequences, &Drained);
                         if (TempStatus != BPLIB_SUCCESS) { Status = TempStatus; goto finish; }
                     }
                 }
@@ -472,7 +479,7 @@ BPLib_Status_t BPLib_CT_ProcessBundleSeqCollection(BPLib_Instance_t *Inst,
         /* Preserve ordering relative to gaps and refusals. */
         if (Accepted.Size != 0)
         {
-            TempStatus = BPLib_CT_CommitAccepted(Inst, SeqCollection->SeqId, &Accepted, Sequences);
+            TempStatus = BPLib_CT_CommitAccepted(Inst, SeqCollection->SeqId, &Accepted, Sequences, &Drained);
             if (TempStatus != BPLIB_SUCCESS) { Status = TempStatus; goto finish; }
         }
 
@@ -505,7 +512,11 @@ BPLib_Status_t BPLib_CT_ProcessBundleSeqCollection(BPLib_Instance_t *Inst,
     }
 
 finish:
+    /* Only a committed live acceptance can request an early maintenance
+     * pass. Coalesce across batches and never call mission code under CT. */
+    if (Drained && Inst->Ct.BundleCountInCustody == 0) Notify = Inst->Ct.NotifyDrained;
     pthread_mutex_unlock(&Inst->Ct.Lock);
+    if (Notify != NULL) Notify();
 
     /* Do remaining batch of storage operations */
     BPLib_STOR_UpdateCustodialBundles(Inst);
