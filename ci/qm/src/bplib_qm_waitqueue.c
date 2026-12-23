@@ -177,6 +177,79 @@ bool BPLib_QM_WaitQueueTryPush(BPLib_QM_WaitQueue_t* q, const void* item, int ti
     return true;
 }
 
+/** Consume one available item with the queue lock held. */
+static void pull_locked(BPLib_QM_WaitQueue_t *q, void *ret_item)
+{
+    /* Pull an item */
+    memcpy(ret_item, (void*)(((char *)q->storage) + (q->front*q->el_size)), q->el_size);
+    q->size--;
+#ifdef BPLIB_LUNAR_TRACE
+    if ((uintptr_t)q == atomic_load(&traced_queue)) trace_item("orb_dequeue", ret_item, q->size, 0);
+#endif
+    q->front = (q->front + 1) % (q->capacity);
+
+    /* Notify other pushing threads that an item can be pushed */
+    pthread_cond_signal(&q->cv_push);
+}
+
+bool BPLib_QM_PushAdminJob(BPLib_QM_WaitQueue_t *normal, BPLib_QM_WaitQueue_t *admin,
+                           const void *item, int timeout_ms)
+{
+    if (!normal || !admin || normal == admin || normal->el_size != admin->el_size ||
+        !BPLib_QM_WaitQueueTryPush(admin, item, timeout_ms))
+    {
+        return false;
+    }
+
+    /* The admin lock is already released. Taking the worker wait mutex
+     * closes the gap between checking both queues and entering the wait.
+     * Never hold it while waiting for space in the admin queue. */
+    pthread_mutex_lock(&normal->lock);
+    pthread_cond_signal(&normal->cv_pull);
+    pthread_mutex_unlock(&normal->lock);
+    return true;
+}
+
+bool BPLib_QM_PullNextJob(BPLib_QM_WaitQueue_t *normal, BPLib_QM_WaitQueue_t *admin,
+                          void *item, int timeout_ms)
+{
+    struct timespec deadline;
+    bool found = false;
+
+    if (!normal || !admin || normal == admin || normal->el_size != admin->el_size || !item)
+    {
+        return false;
+    }
+
+    if (timeout_ms > 0) ms_to_abstimeout((uint32_t)timeout_ms, &deadline);
+    pthread_mutex_lock(&normal->lock);
+    for (;;)
+    {
+        /* Only consumers nest locks, always normal then admin. */
+        pthread_mutex_lock(&admin->lock);
+        if (admin->size != 0)
+        {
+            pull_locked(admin, item);
+            found = true;
+        }
+        pthread_mutex_unlock(&admin->lock);
+        if (found) break;
+        if (normal->size != 0)
+        {
+            pull_locked(normal, item);
+            found = true;
+            break;
+        }
+
+        if (timeout_ms == 0) break;
+        int rc = timeout_ms < 0 ? pthread_cond_wait(&normal->cv_pull, &normal->lock)
+                                : pthread_cond_timedwait(&normal->cv_pull, &normal->lock, &deadline);
+        if (rc != 0) break;
+    }
+    pthread_mutex_unlock(&normal->lock);
+    return found;
+}
+
 bool BPLib_QM_WaitQueueTryPull(BPLib_QM_WaitQueue_t* q, void* ret_item, int timeout_ms)
 {
     struct timespec deadline;
@@ -206,16 +279,7 @@ bool BPLib_QM_WaitQueueTryPull(BPLib_QM_WaitQueue_t* q, void* ret_item, int time
         }
     }
 
-    /* Pull an item */
-    memcpy(ret_item, (void*)(((char *)q->storage) + (q->front*q->el_size)), q->el_size);
-    q->size--;
-#ifdef BPLIB_LUNAR_TRACE
-    if ((uintptr_t)q == atomic_load(&traced_queue)) trace_item("orb_dequeue", ret_item, q->size, 0);
-#endif
-    q->front = (q->front + 1) % (q->capacity); 
-
-    /* Notify other pushing threads that an item can be pushed */
-    pthread_cond_signal(&q->cv_push);
+    pull_locked(q, ret_item);
 
     /**** Critical Section End ****/
     pthread_mutex_unlock(&q->lock);

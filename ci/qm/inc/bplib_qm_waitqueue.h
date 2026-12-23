@@ -122,4 +122,15 @@ bool BPLib_QM_WaitQueueIsEmpty(BPLib_QM_WaitQueue_t* q);
 
 bool BPLib_QM_WaitQueueIsFull(BPLib_QM_WaitQueue_t* q);
 
+/** Publish on the administrative queue and notify workers waiting on either priority.
+ * Both queues must be distinct, initialized for the same job type and remain
+ * alive until producers and workers have stopped. */
+bool BPLib_QM_PushAdminJob(BPLib_QM_WaitQueue_t *normal, BPLib_QM_WaitQueue_t *admin,
+                           const void *item, int timeout_ms);
+
+/** Wait on the paired worker queues with one deadline. Prefer administrative
+ * jobs when both are ready. Administrative producers must use PushAdminJob. */
+bool BPLib_QM_PullNextJob(BPLib_QM_WaitQueue_t *normal, BPLib_QM_WaitQueue_t *admin,
+                          void *item, int timeout_ms);
+
 #endif /* BPLIB_QM_WAITQUEUE_H */

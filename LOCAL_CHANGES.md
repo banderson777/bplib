@@ -168,3 +168,23 @@ Rebuild all consumers together because BPLib_CT_OpenCcs_t grew a
 timestamp. No persistent or wire format changed. Test_BPLib_CT_AckBudget
 exercises contact eligibility. See docs/wsl-ltp-ccs.md in the integration
 repository for the deadline tests and measured response times.
+
+## Wake workers for either job priority
+
+A worker used to check the administrative queue once before sleeping
+on the normal queue. A new CCS could remain ready until unrelated
+normal work arrived or the worker timed out. The worker now checks
+both queues while holding the normal wait mutex. Administrative
+publishers signal that condition after releasing their own queue lock.
+Workers nest locks only in normal-then-admin order. The queues retain
+their separate capacities and FIFO order, with administrative priority
+at the next dispatch. A worker already executing a job completes its
+state transitions as before. The idle checks now include both queues.
+No timer, queue layout or wire format changed. Use BPLib_QM_CreateJob
+for worker jobs so publication includes notification.
+
+The Linux bplib_qm_wakeup test coordinates with the actual timed wait,
+checks priority, full and empty queues, timeout and idle detection,
+and checks exactly-once consumption of 1,024 jobs with two producers
+and two workers. See docs/wsl-ltp-wakeup.md in the integration repository
+for the native benchmark, trace evidence and build instructions.

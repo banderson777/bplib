@@ -171,19 +171,25 @@ BPLib_Status_t BPLib_QM_RegisterWorker(BPLib_Instance_t* inst, int32_t* WorkerID
 BPLib_Status_t BPLib_QM_CreateJob(BPLib_Instance_t* inst, BPLib_Bundle_t* bundle,
     BPLib_QM_JobState_t state, BPLib_QM_Priority_t priority, int TimeoutMs)
 {
-    BPLib_Status_t Status = BPLIB_SUCCESS;
+    BPLib_QM_WaitQueue_t *Normal = &inst->GenericWorkerJobs[BPLIB_QM_PRIORITY_NORMAL];
+    BPLib_QM_WaitQueue_t *Admin = &inst->GenericWorkerJobs[BPLIB_QM_PRIORITY_ADMIN_REC];
     BPLib_QM_Job_t NewJob;
+    bool Queued;
 
     NewJob.Bundle = bundle;
     NewJob.NextState = state;
     NewJob.Priority = priority;
-    
-    if (!BPLib_QM_WaitQueueTryPush(&(inst->GenericWorkerJobs[priority]), &NewJob, TimeoutMs))
-    {
-        Status = BPLIB_QM_PUSH_ERROR;
-    }
 
-    return Status;
+    if (priority == BPLIB_QM_PRIORITY_ADMIN_REC)
+    {
+        Queued = BPLib_QM_PushAdminJob(Normal, Admin, &NewJob, TimeoutMs);
+    }
+    else
+    {
+        Queued = priority == BPLIB_QM_PRIORITY_NORMAL &&
+                 BPLib_QM_WaitQueueTryPush(Normal, &NewJob, TimeoutMs);
+    }
+    return Queued ? BPLIB_SUCCESS : BPLIB_QM_PUSH_ERROR;
 }
 
 BPLib_Status_t BPLib_QM_WorkerRunJob(BPLib_Instance_t* inst, int32_t WorkerID, int TimeoutMs)
@@ -214,16 +220,9 @@ BPLib_Status_t BPLib_QM_WorkerRunJob(BPLib_Instance_t* inst, int32_t WorkerID, i
     {
         Status = BPLIB_TIMEOUT;
 
-        /* Poll the admin record queue but don't wait */
-        if (BPLib_QM_WaitQueueTryPull(&(inst->GenericWorkerJobs[BPLIB_QM_PRIORITY_ADMIN_REC]), 
-                                            &WorkerState->CurrJob, QM_NO_WAIT))
-        {
-            JobFunc = BPLib_QM_JobLookup(WorkerState->CurrJob.NextState);
-            WorkerState->CurrJob.NextState = JobFunc(inst, WorkerState->CurrJob.Bundle);
-            Status = BPLIB_SUCCESS;
-        }
-        else if (BPLib_QM_WaitQueueTryPull(&(inst->GenericWorkerJobs[BPLIB_QM_PRIORITY_NORMAL]), 
-                                            &WorkerState->CurrJob, TimeoutMs))
+        if (BPLib_QM_PullNextJob(&inst->GenericWorkerJobs[BPLIB_QM_PRIORITY_NORMAL],
+                                 &inst->GenericWorkerJobs[BPLIB_QM_PRIORITY_ADMIN_REC],
+                                 &WorkerState->CurrJob, TimeoutMs))
         {
             JobFunc = BPLib_QM_JobLookup(WorkerState->CurrJob.NextState);
             WorkerState->CurrJob.NextState = JobFunc(inst, WorkerState->CurrJob.Bundle);
@@ -268,7 +267,7 @@ bool BPLib_QM_IsSystemIdle(BPLib_Instance_t* Inst)
     }    
 
     /* If the job queue is empty, then system is idle */
-    return BPLib_QM_WaitQueueIsEmpty(&(Inst->GenericWorkerJobs[BPLIB_QM_PRIORITY_NORMAL]));
+    return BPLib_QM_IsIngressIdle(Inst);
 }
 
 
@@ -279,7 +278,8 @@ bool BPLib_QM_IsIngressIdle(BPLib_Instance_t* Inst)
         return true;
     }
 
-    return BPLib_QM_WaitQueueIsEmpty(&(Inst->GenericWorkerJobs[BPLIB_QM_PRIORITY_NORMAL]));
+    return BPLib_QM_WaitQueueIsEmpty(&Inst->GenericWorkerJobs[BPLIB_QM_PRIORITY_NORMAL]) &&
+           BPLib_QM_WaitQueueIsEmpty(&Inst->GenericWorkerJobs[BPLIB_QM_PRIORITY_ADMIN_REC]);
 }
 
 
