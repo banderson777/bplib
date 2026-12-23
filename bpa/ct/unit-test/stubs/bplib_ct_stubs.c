@@ -217,3 +217,13 @@ BPLib_Status_t BPLib_CT_UpdateBundle(BPLib_Instance_t *Inst, BPLib_Bundle_t *Bun
 
     return UT_GenStub_GetReturnValue(BPLib_CT_UpdateBundle, BPLib_Status_t);
 }
+
+/** Allow CLA tests to control the idle submission result. */
+bool BPLib_CT_FlushIdleLtp(BPLib_Instance_t *Instance, uint32_t ContactId)
+{
+    UT_GenStub_SetupReturnBuffer(BPLib_CT_FlushIdleLtp, bool);
+    UT_GenStub_AddParam(BPLib_CT_FlushIdleLtp, BPLib_Instance_t *, Instance);
+    UT_GenStub_AddParam(BPLib_CT_FlushIdleLtp, uint32_t, ContactId);
+    UT_GenStub_Execute(BPLib_CT_FlushIdleLtp, Basic, NULL);
+    return UT_GenStub_GetReturnValue(BPLib_CT_FlushIdleLtp, bool);
+}

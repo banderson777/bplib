@@ -469,6 +469,10 @@ void BPLib_CT_BuildAndSendOpenCcs(BPLib_Instance_t* Instance, BPLib_CT_OpenCcs_t
  */
 void BPLib_CT_CheckCcsTimeout(BPLib_Instance_t* Instance);
 
+/** At the end of an active LTP receive burst, service only this contact's
+ * short-retry collections. Return true if any job was successfully queued. */
+bool BPLib_CT_FlushIdleLtp(BPLib_Instance_t *Instance, uint32_t ContactId);
+
 /**
  * \brief Complete delivery of custodial bundle
  *

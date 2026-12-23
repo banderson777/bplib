@@ -575,6 +575,32 @@ void BPLib_CT_BuildAndSendOpenCcs(BPLib_Instance_t* Instance, BPLib_CT_OpenCcs_t
     pthread_mutex_unlock(&Instance->Ct.Lock);
 }
 
+bool BPLib_CT_FlushIdleLtp(BPLib_Instance_t *Instance, uint32_t ContactId)
+{
+    bool Submitted = false;
+    if (!Instance || ContactId >= BPLIB_MAX_NUM_CONTACTS) return false;
+
+    pthread_mutex_lock(&Instance->Ct.Lock);
+    int64_t Now = BPLib_TIME_GetMonotonicTime();
+    for (size_t i = 0; i < BPLIB_CT_MAX_OPEN_CCS; ++i)
+    {
+        BPLib_CT_OpenCcs_t *Open = &Instance->Ct.OpenCcss[i];
+        /* LastLtpActivityMs is armed only on short-retry LTP additions.
+         * The induct has already observed the end of its burst. Also
+         * require 8 ms of quiet in the collection, since a worker can
+         * finish admission later than the final successful receive. */
+        if (Open->InProgress && Open->BundlesInCcs && Open->ContactId == ContactId &&
+            Open->LastLtpActivityMs >= 0 && Now >= Open->LastLtpActivityMs &&
+            Now - Open->LastLtpActivityMs >= 8)
+        {
+            BPLib_CT_BuildAndSendOpenCcs_Impl(Instance, Open);
+            if (!Open->InProgress) Submitted = true;
+        }
+    }
+    pthread_mutex_unlock(&Instance->Ct.Lock);
+    return Submitted;
+}
+
 void BPLib_CT_CheckCcsTimeout(BPLib_Instance_t* Instance)
 {
     BPLib_CT_Context_t* Context;

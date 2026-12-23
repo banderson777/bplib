@@ -188,3 +188,18 @@ checks priority, full and empty queues, timeout and idle detection,
 and checks exactly-once consumption of 1,024 jobs with two producers
 and two workers. See docs/wsl-ltp-wakeup.md in the integration repository
 for the native benchmark, trace evidence and build instructions.
+
+## Short-retry LTP custody at the end of a receive burst
+
+BPNode can call BPLib_CT_FlushIdleLtp after receiving data and exhausting
+the LTP idle rechecks. Under the custody lock the helper examines only
+nonempty collections for that contact with a short LTP retry interval
+(1 to 1000 ms) and at least 8 ms since the last successful addition.
+A late admission or clock rollback defers submission. The ordinary
+25 ms idle check, size limits and absolute deadline remain active.
+An unsuccessful submission leaves the collection open for retry.
+The caller should wake egress only on a true return.
+
+The integration custody_regression checks the clock boundary, contact
+isolation, inactive collections, submission failure and periodic retry.
+See docs/wsl-ltp-admission.md in the integration repository.
