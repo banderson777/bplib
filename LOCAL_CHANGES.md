@@ -150,3 +150,21 @@ consumers together because the CT context layout changed.
 Trace builds expose retired_ack and missing with stream, number and
 disposition. See the integration repository's docs/wsl-custody-replay.md
 for the restart test and the correlation procedure.
+
+## Idle LTP custody signals
+
+A run of consecutive accepted sequences compresses well enough to stay
+below the size trigger after the last bundle. For LTP contacts with
+a configured retry interval of 1 through 1000 ms, the next maintenance
+pass after 25 ms of inactivity can now submit the pending collection.
+The idle clock advances on successful additions. The absolute deadline
+still runs from the first addition, bounded by one quarter of a nonzero
+retry interval. Size and range triggers remain active. Other contacts
+use only their existing limits. All time checks now include equality
+and allow a start at monotonic time zero. A backward clock step makes
+populated collections due. A negative clock reading defers the check.
+
+Rebuild all consumers together because BPLib_CT_OpenCcs_t grew a
+timestamp. No persistent or wire format changed. Test_BPLib_CT_AckBudget
+exercises contact eligibility. See docs/wsl-ltp-ccs.md in the integration
+repository for the deadline tests and measured response times.

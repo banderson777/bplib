@@ -96,4 +96,15 @@ BPLib_Status_t BPLib_CT_ProcessBundleSeqCollection(BPLib_Instance_t *Inst, BPLib
 BPLib_Status_t BPLib_CT_InsertOldSeqNumToOpenCcs(BPLib_CT_BundleSeqCollection_t *Collection, 
                                             uint64_t BundleSeqNum, size_t *CcsSizePtr);
 
+/** Evaluate a populated signal under the CT lock. The absolute deadline
+ * bounds continuous traffic even when the idle clock keeps advancing. */
+static inline bool BPLib_CT_CcsDue(const BPLib_CT_OpenCcs_t *Open, int64_t Now)
+{
+    if (!Open->InProgress || Open->BundlesInCcs == 0 || Now < 0) return false;
+    if (Open->CollectionStartTime < 0 || Now < Open->CollectionStartTime ||
+        Now - Open->CollectionStartTime >= Open->MaxTime) return true;
+    return Open->LastLtpActivityMs >= 0 &&
+           (Now < Open->LastLtpActivityMs || Now - Open->LastLtpActivityMs >= 25);
+}
+
 #endif /* BPLIB_CT_CCS_H */

@@ -579,26 +579,19 @@ void BPLib_CT_CheckCcsTimeout(BPLib_Instance_t* Instance)
 {
     BPLib_CT_Context_t* Context;
     size_t              OpenCcsIdx;
-    int64_t             TimeOpen;
+    int64_t             Now;
     BPLib_CT_OpenCcs_t* OpenCcs;
 
     pthread_mutex_lock(&Instance->Ct.Lock);
 
     Context = &(Instance->Ct);
+    Now = BPLib_TIME_GetMonotonicTime();
     for (OpenCcsIdx = 0; OpenCcsIdx < BPLIB_CT_MAX_OPEN_CCS; OpenCcsIdx++)
     {
         OpenCcs = &(Context->OpenCcss[OpenCcsIdx]);
-
-        /* Check whether in progress CCSs exceed the time trigger */
-        if (OpenCcs->InProgress == true && OpenCcs->CollectionStartTime != 0)
+        if (BPLib_CT_CcsDue(OpenCcs, Now))
         {
-            TimeOpen = BPLib_TIME_GetMonotonicTime() - OpenCcs->CollectionStartTime;
-
-            /* Check if the open CCS is due to be sent */
-            if (TimeOpen > OpenCcs->MaxTime)
-            {
-                BPLib_CT_BuildAndSendOpenCcs_Impl(Instance, OpenCcs);
-            }
+            BPLib_CT_BuildAndSendOpenCcs_Impl(Instance, OpenCcs);
         }
     }
 

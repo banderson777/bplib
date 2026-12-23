@@ -209,6 +209,13 @@ BPLib_Status_t BPLib_CT_AddToOpenCcs(BPLib_Instance_t *Instance, size_t OpenCcsI
     Collection->Legacy = Legacy;
     if (Scoped) Collection->Destination = *Destination;
     Collection->DispositionCode = DispositionCode;
+    /* A contiguous sequence can grow without filling the encoded-size
+     * budget. Flush the final partial run on an idle short-retry LTP link.
+     * Do not shorten aggregation on long-delay contacts or other CLAs. */
+    const BPLib_CLA_ContactsSet_t *Config = &Instance->ContCtxt[ContactId].Config;
+    Open->LastLtpActivityMs = Config->CLAType == BPLib_LTP_CLA &&
+        Config->RetransmitTimeout != 0 && Config->RetransmitTimeout <= 1000
+        ? BPLib_TIME_GetMonotonicTime() : -1;
     Open->BundlesInCcs++;
     if (Open->Size >= Open->MaxSize || Collection->SeqRangeLen >= BPLIB_CT_MAX_SEQ_RANGE_LEN)
         BPLib_CT_BuildAndSendOpenCcs_Impl(Instance, Open);
