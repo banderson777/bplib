@@ -32,6 +32,11 @@
 #include <stdio.h>
 #include <pthread.h>
 
+/* Smaller WAL frames for frequent metadata commits. */
+#ifndef BPLIB_SQL_CREATE_PAGE_BYTES
+#define BPLIB_SQL_CREATE_PAGE_BYTES 1024
+#endif
+
 /* Bound transient contention from read-only monitors and other connections.
  * Missions may override this at compile time; no lock is waited on forever. */
 #ifndef BPLIB_SQL_BUSY_TIMEOUT_MSEC
@@ -84,11 +89,9 @@ const char* CreateTableSQL =
 "ticket INTEGER PRIMARY KEY AUTOINCREMENT, bundle_row INTEGER UNIQUE NOT NULL);"
 "CREATE TABLE IF NOT EXISTS bundle_data (\n"
 "    id INTEGER PRIMARY KEY AUTOINCREMENT,\n"
-#if BPLIB_ALLOW_DUPLICATE_BUNDLES == false
-"    bundle_id INTEGER UNIQUE,\n"
-#else
+/* idx_bundle_id below enforces uniqueness for the no-duplicates
+ * profile. A second inline UNIQUE would maintain another B-tree. */
 "    bundle_id INTEGER,\n"
-#endif
 "    action_timestamp INTEGER,\n"
 "    retransmit_timestamp INTEGER,\n"
 "    retransmit_trigger INTEGER,\n"
@@ -201,6 +204,22 @@ SQL_Status_t BPLib_SQL_InitDb(const char* DbName, sqlite3** ActiveDbPtr)
         return SQLStatus;
     }
 
+    /* Set the creation hint before WAL can initialize the file. Existing
+     * queues retain their page size. Never convert or VACUUM at startup. */
+#if BPLIB_SQL_CREATE_PAGE_BYTES == 1024
+    SQLStatus = sqlite3_exec(ActiveDb, "PRAGMA page_size=1024;", 0, 0, NULL);
+#elif BPLIB_SQL_CREATE_PAGE_BYTES == 2048
+    SQLStatus = sqlite3_exec(ActiveDb, "PRAGMA page_size=2048;", 0, 0, NULL);
+#elif BPLIB_SQL_CREATE_PAGE_BYTES == 4096
+    SQLStatus = sqlite3_exec(ActiveDb, "PRAGMA page_size=4096;", 0, 0, NULL);
+#else
+#error "BPLIB_SQL_CREATE_PAGE_BYTES must be 1024, 2048 or 4096"
+#endif
+    if (SQLStatus != SQLITE_OK)
+    {
+        return SQLStatus;
+    }
+
     /* Set the atomic commit and rollback method to write-ahead log */
     SQLStatus = sqlite3_exec(ActiveDb, "PRAGMA journal_mode=WAL;", 0, 0, NULL);
     if (SQLStatus != SQLITE_OK)
@@ -217,13 +236,6 @@ SQL_Status_t BPLib_SQL_InitDb(const char* DbName, sqlite3** ActiveDbPtr)
 
     /* Custody acceptance follows commit: keep WAL commits durable. */
     SQLStatus = sqlite3_exec(ActiveDb, "PRAGMA synchronous=FULL;", 0, 0, NULL);
-    if (SQLStatus != SQLITE_OK)
-    {
-        return SQLStatus;
-    }
-
-    /* Page size should already be 4096 by default, this just enforces it */
-    SQLStatus = sqlite3_exec(ActiveDb, "PRAGMA page_size=4096;", 0, 0, NULL);
     if (SQLStatus != SQLITE_OK)
     {
         return SQLStatus;

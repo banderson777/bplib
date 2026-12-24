@@ -30,8 +30,22 @@ The following indexes are used to search the two tables:
 The following sqlite pragmas are used:
 - journal_mode=WAL
 - foreign_keys=ON
-- synchronous=OFF
-- page_size=4096
+- synchronous=FULL
+- page_size=1024 for new databases by default
+
+Override `BPLIB_SQL_CREATE_PAGE_BYTES` at compile time with 1024, 2048
+or 4096. Smaller pages reduce WAL bytes for short metadata updates
+but can increase page operations on large blobs. SQLite keeps the
+actual size of a pre-existing database. Initialization sets the hint
+before enabling WAL and never converts the file or drops indexes.
+
+New stores use the named `idx_bundle_id` index alone to enforce the
+selected duplicate policy. Old stores can still have a second implicit
+unique index. No migration is required. The recovery insert statement
+is prepared once per batch before the writer transaction. The store
+binds all six values on every row and resets the statement after use.
+The batch still commits metadata, recovery fields and wire bytes
+together before any positive custody signal.
 
 ## Bundle Ingress
 

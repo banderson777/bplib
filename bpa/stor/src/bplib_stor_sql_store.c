@@ -289,11 +289,8 @@ SQL_Status_t BPLib_SQL_StoreBundle(sqlite3* db, BPLib_Bundle_t* Bundle, BPLib_SQ
     if (SQLStatus != SQLITE_DONE) goto done;
     if (sqlite3_changes(db) != 1) { SQLStatus = SQLITE_CORRUPT; goto done; }
     sqlite3_int64 BundleRowID = sqlite3_last_insert_rowid(db);
-    sqlite3_stmt *RecoveryStmt = NULL;
-    SQLStatus = sqlite3_prepare_v2(db,
-        "INSERT INTO bundle_recovery(bundle_row,format,ingress_id,local_bundle,wire_bytes,receipt_time,receipt_era) VALUES(?,2,?,?,?,?,?);",
-        -1, &RecoveryStmt, NULL);
-    if (SQLStatus == SQLITE_OK) SQLStatus = sqlite3_bind_int64(RecoveryStmt, 1, BundleRowID);
+    sqlite3_stmt *RecoveryStmt = Statements->Recovery;
+    SQLStatus = sqlite3_bind_int64(RecoveryStmt, 1, BundleRowID);
     if (SQLStatus == SQLITE_OK) SQLStatus = sqlite3_bind_int64(RecoveryStmt, 2, Bundle->Meta.IngressID);
     if (SQLStatus == SQLITE_OK) SQLStatus = sqlite3_bind_int(RecoveryStmt, 3, Bundle->Meta.LocalBundle);
     if (SQLStatus == SQLITE_OK) SQLStatus = sqlite3_bind_int64(RecoveryStmt, 4, WireBytes);
@@ -301,7 +298,8 @@ SQL_Status_t BPLib_SQL_StoreBundle(sqlite3* db, BPLib_Bundle_t* Bundle, BPLib_SQ
     if (SQLStatus == SQLITE_OK) SQLStatus = sqlite3_bind_int64(RecoveryStmt, 6, Bundle->blocks.PrimaryBlock.MonoTime.BootEra);
     if (SQLStatus == SQLITE_OK) SQLStatus = sqlite3_step(RecoveryStmt);
     if (SQLStatus == SQLITE_DONE && sqlite3_changes(db) != 1) SQLStatus = SQLITE_CORRUPT;
-    sqlite3_finalize(RecoveryStmt);
+    SQL_Status_t ResetStatus = sqlite3_reset(RecoveryStmt);
+    if (SQLStatus == SQLITE_DONE && ResetStatus != SQLITE_OK) SQLStatus = ResetStatus;
     if (SQLStatus != SQLITE_DONE) goto done;
     for (size_t Offset = 0; Offset < WireBytes;)
     {
@@ -481,6 +479,16 @@ BPLib_Status_t BPLib_SQL_Store(BPLib_Instance_t* Inst, size_t *TotalBytesStored,
         if (SQLStatus != SQLITE_OK) Status = BPLIB_STOR_SQL_STORAGE_ERR;
     }
 
+    /* Prepare once outside the writer transaction. Every binding is an
+     * integer overwritten for each row. Keep ownership local to the batch. */
+    if (Status == BPLIB_SUCCESS)
+    {
+        SQLStatus = sqlite3_prepare_v2(db,
+            "INSERT INTO bundle_recovery(bundle_row,format,ingress_id,local_bundle,wire_bytes,receipt_time,receipt_era) VALUES(?,2,?,?,?,?,?);",
+            -1, &Statements.Recovery, NULL);
+        if (SQLStatus != SQLITE_OK) Status = BPLIB_STOR_SQL_STORAGE_ERR;
+    }
+
     if (Status == BPLIB_SUCCESS)
     {
         /* Run the batch storage logic */
@@ -499,6 +507,7 @@ BPLib_Status_t BPLib_SQL_Store(BPLib_Instance_t* Inst, size_t *TotalBytesStored,
     sqlite3_finalize(Statements.Metadata);
     sqlite3_finalize(Statements.Blob);
     sqlite3_finalize(Statements.Lookup);
+    sqlite3_finalize(Statements.Recovery);
 
     return Status;
 }

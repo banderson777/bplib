@@ -10,6 +10,15 @@ manifest identify local work; commit history records the exact changes. Detailed
 fix reviews, regression tests and validation evidence live in the main integration
 repository's docs/ directory. This branch supports the native integration lab.
 
+## Reduce SQLite writes for durable custody
+
+See docs/bplib-storage-design.md for the configurable database creation
+page size, single bundle ID index on fresh stores and batch-local recovery
+insert statement. WAL and FULL synchronization remain enabled. Rebuild
+all users of the internal store statement structure. The integration
+storage initialization, commit, recovery, parallel and SQL ownership
+tests cover the database changes.
+
 ## Custody collections from mixed peers
 
 The default sender and local receiver use CCSDS 734.6-O-1 §§3.3, 4.2

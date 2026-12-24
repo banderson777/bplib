@@ -39,6 +39,7 @@ typedef struct
     sqlite3_stmt *Metadata;
     sqlite3_stmt *Blob;
     sqlite3_stmt *Lookup;
+    sqlite3_stmt *Recovery;
 } BPLib_SQL_StoreStatements_t;
 
 /* SQL query strings */
