@@ -39,6 +39,45 @@
 #include "bplib_inst.h"
 
 #include <stdio.h>
+#ifdef BPLIB_STOR_HOST_GROUPS
+#include <stdlib.h>
+
+/** Parse a bounded decimal group limit once before starting any workers. */
+static bool BPLib_STOR_GroupLimit(const char *Name, size_t Maximum, size_t Default, size_t *Out)
+{
+    const char *Value = getenv(Name);
+    if (Value == NULL)
+    {
+        *Out = Default;
+        return true;
+    }
+    size_t Limit = 0;
+    while (*Value)
+    {
+        if (*Value < '0' || *Value > '9') return false;
+        Limit = 10 * Limit + (size_t)(*Value++ - '0');
+        if (Limit > Maximum) return false;
+    }
+    if (Limit == 0) return false;
+    *Out = Limit;
+    return true;
+}
+
+/** Configure the host profile at startup. Reject a bad pair atomically. */
+BPLib_Status_t BPLib_STOR_ConfigureGroups(BPLib_BundleCache_t *Cache)
+{
+    size_t Local, Release;
+    if (Cache == NULL || !BPLib_STOR_GroupLimit("BPLIB_SQL_ADMIT_GROUP", BPLIB_STOR_INSERTBATCHSIZE, 1, &Local) ||
+        !BPLib_STOR_GroupLimit("BPLIB_SQL_RELEASE_GROUP", BPLIB_STOR_CT_BATCH_SIZE,
+                               BPLIB_STOR_CT_BATCH_SIZE, &Release))
+        return BPLIB_STOR_PARAM_ERR;
+
+    Cache->LocalGroup = Local;
+    Cache->ReleaseGroup = Release;
+    printf("BPLib SQL admit=%zu release=%zu\n", Local, Release);
+    return BPLIB_SUCCESS;
+}
+#endif
 #ifdef BPLIB_LUNAR_TRACE
 /** Time storage serialization separately from the SQL work performed under the lock. */
 static inline int lab_storage_lock(pthread_mutex_t *mutex, const char *op)
@@ -312,6 +351,10 @@ BPLib_Status_t BPLib_STOR_Init(BPLib_Instance_t* Inst)
     /* Zero-out the bundle storage */
     memset(&Inst->BundleStorage, 0, sizeof(BPLib_BundleCache_t));
 
+#ifdef BPLIB_STOR_HOST_GROUPS
+    Status = BPLib_STOR_ConfigureGroups(&Inst->BundleStorage);
+    if (Status != BPLIB_SUCCESS) return Status;
+#endif
     pthread_mutex_init(&Inst->BundleStorage.lock, NULL);
 
     for (i = 0; i < BPLIB_MAX_NUM_CHANNELS; i++)
@@ -404,7 +447,16 @@ BPLib_Status_t BPLib_STOR_StoreBundle(BPLib_Instance_t* Inst, BPLib_Bundle_t* Bu
 
         /* Add to the next batch */
         CacheInst->InsertBatch[CacheInst->InsertBatchSize++] = Bundle;
-        if (CacheInst->InsertBatchSize == BPLIB_STOR_INSERTBATCHSIZE)
+        /* Only locally originated custodial data may wait for a group.
+         * A remote arrival or administrative bundle flushes immediately.
+         * The regular maintenance pass drains a final partial group. */
+        size_t Limit = BPLIB_STOR_INSERTBATCHSIZE;
+        if (CacheInst->LocalGroup != 0 && CacheInst->LocalGroup <= Limit)
+        {
+            Limit = (Bundle->Meta.LocalBundle && Bundle->Meta.IsCustodial &&
+                     Bundle->blocks.AdminRecordPayload == NULL) ? CacheInst->LocalGroup : 1;
+        }
+        if (CacheInst->InsertBatchSize >= Limit)
         {
             Status = BPLib_STOR_FlushPendingUnlocked(Inst, CustodialBundles, &CustodialBundlesStored);
         }

@@ -361,6 +361,9 @@ BPLib_Status_t BPLib_CT_ProcessBundleSeqCollection(BPLib_Instance_t *Inst,
     uint32_t BundleId;
 
     if (Inst == NULL || SeqCollection == NULL) return BPLIB_NULL_PTR_ERROR;
+    const size_t Configured = Inst->BundleStorage.ReleaseGroup;
+    const size_t ReleaseLimit = Configured && Configured <= BPLIB_STOR_CT_BATCH_SIZE
+                                    ? Configured : BPLIB_STOR_CT_BATCH_SIZE;
     if (SeqCollection->SeqRangeLen > BPLIB_CT_MAX_SEQ_RANGE_LEN ||
         SeqCollection->DispositionCode == 0) return BPLIB_STOR_PARAM_ERR;
     uint64_t Work = 0;
@@ -437,7 +440,7 @@ BPLib_Status_t BPLib_CT_ProcessBundleSeqCollection(BPLib_Instance_t *Inst,
                     Sequences[Accepted.Size] = NextSeqNum;
                     Accepted.BundleIDs[Accepted.Size] = BundleId;
                     Accepted.Ops[Accepted.Size++] = BPLIB_CT_MARK_DELETE;
-                    if (Accepted.Size == BPLIB_STOR_CT_BATCH_SIZE)
+                    if (Accepted.Size == ReleaseLimit)
                     {
                         TempStatus = BPLib_CT_CommitAccepted(Inst, SeqCollection->SeqId, &Accepted, Sequences, &Drained);
                         if (TempStatus != BPLIB_SUCCESS) { Status = TempStatus; goto finish; }

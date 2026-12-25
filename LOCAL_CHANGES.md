@@ -10,6 +10,15 @@ manifest identify local work; commit history records the exact changes. Detailed
 fix reviews, regression tests and validation evidence live in the main integration
 repository's docs/ directory. This branch supports the native integration lab.
 
+## Bounded source admission and release
+
+See docs/bplib-storage-design.md for the optional host configuration and
+the changed storage instance layout. Rebuild BPLib and every consumer
+with matching capacity settings. Exercise storage_group_regression,
+storage_commit_regression and storage_error_ccs_groups_regression in
+the integration repository. The existing range and recovery tests
+continue to cover the default policy.
+
 ## Reduce SQLite writes for durable custody
 
 See docs/bplib-storage-design.md for the configurable database creation

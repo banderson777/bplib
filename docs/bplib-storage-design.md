@@ -47,6 +47,35 @@ binds all six values on every row and resets the statement after use.
 The batch still commits metadata, recovery fields and wire bytes
 together before any positive custody signal.
 
+## Local admission and custody release groups
+
+The host LTP profile may compile every BPLib and consumer translation
+unit with `BPLIB_STOR_HOST_GROUPS=1` and an identical
+`BPLIB_STOR_INSERTBATCHSIZE`. Rebuild consumers because the storage
+instance layout has changed. At startup the host reads two decimal
+limits. Invalid values fail initialization before workers start.
+
+* `BPLIB_SQL_ADMIT_GROUP` defaults to 1 and cannot exceed the compiled
+  insert capacity. The native LTP lab builds with capacity 64. Only
+  local custodial data can wait in the pending list. A remote,
+  administrative or noncustodial arrival forces a flush. Maintenance
+  must service `BPLib_STOR_FlushPending` for short groups, including
+  at the end of input. An operator stopping a producer must allow
+  draining before shutdown. A pending enqueue is volatile until the
+  group commits. Keep the original input until durable acceptance.
+* `BPLIB_SQL_RELEASE_GROUP` defaults to `BPLIB_STOR_CT_BATCH_SIZE`
+  (100). Set it from 1 to 100 to cap updates from each accepted range.
+  The last partial chunk commits at the end of the range. Each chunk
+  publishes its custody changes only after SQL success. A failure
+  leaves its members pending and does not undo earlier commits.
+
+No intentional collection sleep is added. The maintenance schedule
+determines when a short source group drains. Use a limit of 1 for
+latency-sensitive producers. Existing builds without the host option
+continue using the compiled insert and custody limits. The limits bound
+work per transaction. They do not relax FULL synchronization or the
+custody acceptance boundary.
+
 ## Bundle Ingress
 
 Once received bundles end up at Storage, they are kept in local memory until either a periodic flush stores them, or `BPLIB_STOR_INSERTBATCHSIZE` bundles are reached and a full batch is stored in a batch query. The metadata values are inserted as follows:

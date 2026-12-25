@@ -82,6 +82,11 @@ BPLib_Status_t BPLib_STOR_ReserveEgress(BPLib_Instance_t *Inst, BPLib_Bundle_t *
 /** Consume a reservation after transport completion. Never releases custody. */
 BPLib_Status_t BPLib_STOR_CompleteEgress(BPLib_Instance_t *Inst, int64_t Ticket, bool Sent);
 
+#ifdef BPLIB_STOR_HOST_GROUPS
+/** Read bounded host limits before the instance is published to workers. */
+BPLib_Status_t BPLib_STOR_ConfigureGroups(BPLib_BundleCache_t *Cache);
+#endif
+
 struct BPLib_BundleCache
 {
     pthread_mutex_t        lock;
@@ -89,6 +94,9 @@ struct BPLib_BundleCache
     int64_t                BundleRowsToDelete[BPLIB_STOR_DISCARDBATCHSIZE];
     BPLib_Bundle_t*        InsertBatch[BPLIB_STOR_INSERTBATCHSIZE];
     size_t                 InsertBatchSize;
+    /* Immutable after startup. Zero keeps the original compile-time policy. */
+    size_t                 LocalGroup;
+    size_t                 ReleaseGroup;
     BPLib_STOR_LoadBatch_t ChannelLoadBatches[BPLIB_MAX_NUM_CHANNELS];
     BPLib_STOR_LoadBatch_t ContactLoadBatches[BPLIB_MAX_NUM_CONTACTS];
     BPLib_STOR_CtUpdateBatch_t CustodyUpdateBatch;
