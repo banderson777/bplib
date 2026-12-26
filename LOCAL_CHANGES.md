@@ -257,3 +257,25 @@ consumers for the new BundleStorage.CompactPending field. The integration
 storage error regressions trace actual VACUUM calls, inject statement and
 commit failures, and check arrivals before full collection. See
 docs/wsl-ltp-tail.md in the integration repository.
+
+## 26 December 2026 · SQLite writer and custody groups
+
+Apache-2.0 local changes to `bplib_stor_sql_store.c` and `bplib_stor_sql_cust.c`.
+
+* Each nonempty admission batch allocates one maximum-size encoding workspace
+  before opening its transaction. No buffer is shared across instances.
+  Each static SQLite chunk binding is cleared before reuse.
+* `BEGIN IMMEDIATE` reserves the WAL writer before checking for duplicates.
+  Other writers use the configured busy timeout. A competing commit can no
+  longer invalidate a deferred reader while the bundle is being encoded.
+  This can increase writer hold time. Keep the group bounded.
+* A homogeneous batch of at least four already authorized release operations
+  marks up to eight distinct IDs per SQL statement inside the original transaction.
+  NULL pads the tail, mixed operations preserve order and replayed IDs do not
+  decrement accounting again. A failing tail rolls back the entire transaction.
+  Authentication and sequence selection remain the caller's responsibility.
+
+The host controls `BPLIB_SQL_ADMIT_GROUP` and `BPLIB_SQL_RELEASE_GROUP` remain
+independent. No default, durable acceptance policy or timer changed. Use a durable
+input spool when accumulating local offers. Only a committed batch is durable.
+See the [AlmaLinux tests and measurements](https://github.com/banderson777/bpsec-bplib-integration/blob/main/docs/alma-custody-windows.md).

@@ -213,6 +213,11 @@ BPLib_Status_t BPLib_SQL_UpdateCustodialBundles(BPLib_Instance_t *Inst, BPLib_ST
     BPLib_SQL_CustodyStatements_t Statements = {0};
     /* Most acceptance batches only mark releases. Compile each needed
      * operation once, before opening the transaction. */
+    /* Local modification, Apache-2.0. Only combine pure release lists.
+     * Timer changes must keep their original operation order. */
+    bool Grouped = Batch->Size >= 4;
+    for (size_t i = 0; Grouped && i < Batch->Size; ++i)
+        Grouped = Batch->Ops[i] == BPLIB_CT_MARK_DELETE;
     SQL_Status_t Status = SQLITE_OK;
     for (size_t i = 0; i < Batch->Size && Status == SQLITE_OK; ++i)
     {
@@ -222,7 +227,12 @@ BPLib_Status_t BPLib_SQL_UpdateCustodialBundles(BPLib_Instance_t *Inst, BPLib_ST
         {
             case BPLIB_CT_START_RETRANSMIT: Slot = &Statements.Start; Sql = TriggerRetransmitSQL; break;
             case BPLIB_CT_STOP_RETRANSMIT: Slot = &Statements.Stop; Sql = StopRetransmitSQL; break;
-            case BPLIB_CT_MARK_DELETE: Slot = &Statements.Delete; Sql = MarkForDeletionSQL; break;
+            case BPLIB_CT_MARK_DELETE:
+                Slot = &Statements.Delete;
+                Sql = Grouped ? "UPDATE bundle_data SET egress_attempted=1 "
+                                "WHERE bundle_id IN (?,?,?,?,?,?,?,?) AND egress_attempted=0;"
+                              : MarkForDeletionSQL;
+                break;
             default: Status = SQLITE_MISUSE; continue;
         }
         if (*Slot == NULL) Status = sqlite3_prepare_v2(db, Sql, -1, Slot, NULL);
@@ -263,8 +273,25 @@ SQL_Status_t BPLib_SQL_UpdateCustodialBundlesImpl(sqlite3 *db, BPLib_STOR_CtUpda
                 Batch->Ops[Row] == BPLIB_CT_START_RETRANSMIT ? BPLib_TIME_GetMonotonicTime() : BPLIB_NO_RETRANSMIT_TRIGGER);
             if (Status != SQLITE_OK) goto rollback;
         }
-        Status = sqlite3_bind_int64(Statement, BindIndex, Batch->BundleIDs[Row]);
-        if (Status != SQLITE_OK) goto rollback;
+        if (Batch->Ops[Row] == BPLIB_CT_MARK_DELETE && sqlite3_bind_parameter_count(Statement) == 8)
+        {
+            /* Rebind every slot. NULL padding cannot match bundle ID zero
+             * or carry an earlier ID into the short final group. */
+            size_t Count = Batch->Size - Row;
+            if (Count > 8) Count = 8;
+            for (size_t i = 0; i < 8; ++i)
+            {
+                Status = i < Count ? sqlite3_bind_int64(Statement, (int)i + 1, Batch->BundleIDs[Row + i])
+                                   : sqlite3_bind_null(Statement, (int)i + 1);
+                if (Status != SQLITE_OK) goto rollback;
+            }
+            Row += Count - 1;
+        }
+        else
+        {
+            Status = sqlite3_bind_int64(Statement, BindIndex, Batch->BundleIDs[Row]);
+            if (Status != SQLITE_OK) goto rollback;
+        }
         Status = sqlite3_step(Statement);
         if (Status != SQLITE_DONE) goto rollback;
         if (Batch->Ops[Row] == BPLIB_CT_MARK_DELETE) *NumEgressed += sqlite3_changes(db);

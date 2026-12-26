@@ -255,13 +255,13 @@ SQL_Status_t BPLib_SQL_StoreChunk(int64_t BundleRowID, const void* Chunk, size_t
 
 /** Encode a complete wire bundle, write metadata and ordered chunks, and release the temporary
  * encoding. Caller owns the surrounding transaction. */
-SQL_Status_t BPLib_SQL_StoreBundle(sqlite3* db, BPLib_Bundle_t* Bundle, BPLib_SQL_StoreStatements_t *Statements)
+/* Local modification, Apache-2.0. Reuse one private encoder workspace per
+ * writer batch. StoreChunk clears SQLITE_STATIC before the next encoding. */
+static SQL_Status_t BPLib_SQL_StoreEncoded(sqlite3* db, BPLib_Bundle_t* Bundle,
+        BPLib_SQL_StoreStatements_t *Statements, unsigned char *Wire, size_t Capacity)
 {
     /* Locally created bundles may own just an ADU blob and dirty decoded
      * headers. Persist a complete encoding, not that implementation detail. */
-    size_t Capacity = BPLib_NC_GetNodeConfigValue(PARAM_SET_MAX_BUNDLE_LENGTH);
-    unsigned char *Wire = malloc(Capacity);
-    if (Wire == NULL) return SQLITE_NOMEM;
     size_t WireBytes = 0, OriginalBytes = Bundle->Meta.TotalBytes;
     SQL_Status_t SQLStatus = SQLITE_CORRUPT;
     BPLib_Bundle_t Snapshot = *Bundle;
@@ -311,8 +311,18 @@ SQL_Status_t BPLib_SQL_StoreBundle(sqlite3* db, BPLib_Bundle_t* Bundle, BPLib_SQ
     }
 done:
     if (SQLStatus != SQLITE_DONE) Bundle->Meta.TotalBytes = OriginalBytes;
-    free(Wire);
     return SQLStatus;
+}
+
+/** Preserve the standalone entry point for callers outside the insert loop. */
+SQL_Status_t BPLib_SQL_StoreBundle(sqlite3* db, BPLib_Bundle_t* Bundle, BPLib_SQL_StoreStatements_t *Statements)
+{
+    size_t Capacity = BPLib_NC_GetNodeConfigValue(PARAM_SET_MAX_BUNDLE_LENGTH);
+    unsigned char *Wire = malloc(Capacity);
+    if (Wire == NULL) return SQLITE_NOMEM;
+    SQL_Status_t Status = BPLib_SQL_StoreEncoded(db, Bundle, Statements, Wire, Capacity);
+    free(Wire);
+    return Status;
 }
 
 /* Detect an already-present ID before attempting any writes. Later constraints
@@ -358,10 +368,15 @@ SQL_Status_t BPLib_SQL_StoreImpl(BPLib_Instance_t* Inst, size_t *TotalBytesStore
         return SQLITE_OK;
     }
 
-    /* Create a batch query */
-    SQLStatus = sqlite3_exec(db, "BEGIN;", 0, 0, 0);
+    /* Claim the writer before the duplicate lookup. A deferred read
+     * transaction cannot safely upgrade across a concurrent WAL commit. */
+    size_t Capacity = BPLib_NC_GetNodeConfigValue(PARAM_SET_MAX_BUNDLE_LENGTH);
+    unsigned char *Wire = malloc(Capacity);
+    if (Wire == NULL) return SQLITE_NOMEM;
+    SQLStatus = sqlite3_exec(db, "BEGIN IMMEDIATE;", 0, 0, 0);
     if (SQLStatus != SQLITE_OK)
     {
+        free(Wire);
         fprintf(stderr, "Failed to start transaction: %s\n", sqlite3_errmsg(db));
         return SQLStatus;
     }
@@ -388,7 +403,7 @@ SQL_Status_t BPLib_SQL_StoreImpl(BPLib_Instance_t* Inst, size_t *TotalBytesStore
             break;
         }
 
-        SQLStatus = BPLib_SQL_StoreBundle(db, Inst->BundleStorage.InsertBatch[i], Statements);
+        SQLStatus = BPLib_SQL_StoreEncoded(db, Inst->BundleStorage.InsertBatch[i], Statements, Wire, Capacity);
         if (SQLStatus == SQLITE_DONE)
         {
             NewBundleBytes = Inst->BundleStorage.InsertBatch[i]->Meta.TotalBytes;
@@ -411,6 +426,7 @@ SQL_Status_t BPLib_SQL_StoreImpl(BPLib_Instance_t* Inst, size_t *TotalBytesStore
         }
     }
 
+    free(Wire);
     /* If there have been no errors so far, batch-write the data to persistent storage */
     if (SQLStatus == SQLITE_DONE)
     {
