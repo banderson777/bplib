@@ -279,3 +279,12 @@ The host controls `BPLIB_SQL_ADMIT_GROUP` and `BPLIB_SQL_RELEASE_GROUP` remain
 independent. No default, durable acceptance policy or timer changed. Use a durable
 input spool when accumulating local offers. Only a committed batch is durable.
 See the [AlmaLinux tests and measurements](https://github.com/banderson777/bpsec-bplib-integration/blob/main/docs/alma-custody-windows.md).
+
+## Managed Space Packet Protocol contact
+
+The native contacts table adds `BPLib_SPP_CLA` (5) without renumbering
+existing convergence layers. The new `SppApid` and `SppType` fields
+belong to each contact. Recompile the application, library and binary
+tables together. The previous binary table layout is incompatible.
+The BPNode worker validates the managed channel when starting an SPP
+contact. [Integration and tests](https://github.com/banderson777/bpsec-bplib-integration/blob/main/docs/spp-flight.md).

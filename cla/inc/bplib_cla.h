@@ -54,6 +54,7 @@ typedef enum
     BPLib_EPP_CLA = 2,
     BPLib_LTP_CLA = 3,
     BPLib_SB_CLA  = 4,
+    BPLib_SPP_CLA = 5,
 } BPLib_CLA_Type_t;
 
 typedef struct
@@ -93,6 +94,10 @@ typedef struct
 
     size_t              IngressBitsPerCycle;
     size_t              EgressBitsPerCycle;
+
+    /* Managed space packet channel. Rebuild all mission contact tables. */
+    uint16_t            SppApid;
+    uint8_t             SppType;
   } BPLib_CLA_ContactsSet_t;
 
 typedef struct
