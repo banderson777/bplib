@@ -320,6 +320,17 @@ void Test_BPLib_BI_ValidateBundle_DuplPrevNode(void)
     UtAssert_INT32_EQ(BPLib_BI_ValidateBundle(&DeserializedBundle), BPLIB_BI_INVALID_BUNDLE_ERR);        
 }
 
+/* DIG DTN.6.06260. Block numbers differ, so a collision cannot mask
+ * the singleton CTEB check. The otherwise identical control must pass. */
+void Test_BPLib_BI_ValidateBundle_CustodySingleton(void)
+{
+    DeserializedBundle.blocks.PrimaryBlock.Timestamp.CreateTime = 10;
+    DeserializedBundle.blocks.ExtBlocks[0].Header.BlockType = BPLib_BlockType_CTEB;
+    UtAssert_INT32_EQ(BPLib_BI_ValidateBundle(&DeserializedBundle), BPLIB_SUCCESS);
+    DeserializedBundle.blocks.ExtBlocks[2].Header.BlockType = BPLib_BlockType_CTEB;
+    UtAssert_INT32_EQ(BPLib_BI_ValidateBundle(&DeserializedBundle), BPLIB_BI_INVALID_BUNDLE_ERR);
+}
+
 /* Test that bundle validation succeeds when create time is valid, even if an age block is present */
 void Test_BPLib_BI_ValidateBundle_ValidTime(void)
 {
@@ -493,6 +504,7 @@ void TestBplibBi_Register(void)
     UtTest_Add(Test_BPLib_BI_ValidateBundle_DuplHopCount, BPLib_BI_Test_Setup, BPLib_BI_Test_Teardown, "Test_BPLib_BI_ValidateBundle_DuplHopCount");
     UtTest_Add(Test_BPLib_BI_ValidateBundle_DuplAge, BPLib_BI_Test_Setup, BPLib_BI_Test_Teardown, "Test_BPLib_BI_ValidateBundle_DuplAge");
     UtTest_Add(Test_BPLib_BI_ValidateBundle_DuplPrevNode, BPLib_BI_Test_Setup, BPLib_BI_Test_Teardown, "Test_BPLib_BI_ValidateBundle_DuplPrevNode");
+    UtTest_Add(Test_BPLib_BI_ValidateBundle_CustodySingleton, BPLib_BI_Test_Setup, BPLib_BI_Test_Teardown, "Test_BPLib_BI_ValidateBundle_CustodySingleton");
     UtTest_Add(Test_BPLib_BI_ValidateBundle_ValidTime, BPLib_BI_Test_Setup, BPLib_BI_Test_Teardown, "Test_BPLib_BI_ValidateBundle_ValidTime");
     UtTest_Add(Test_BPLib_BI_ValidateBundle_NoTime, BPLib_BI_Test_Setup, BPLib_BI_Test_Teardown, "Test_BPLib_BI_ValidateBundle_NoTime");
     UtTest_Add(Test_BPLib_BI_ValidateBundle_Expired, BPLib_BI_Test_Setup, BPLib_BI_Test_Teardown, "Test_BPLib_BI_ValidateBundle_Expired");

@@ -164,6 +164,7 @@ BPLib_Status_t BPLib_BI_ValidateBundle(BPLib_Bundle_t *CandidateBundle)
     bool     PrevNodePresent = false;
     bool     AgeBlockPresent = false;
     bool     HopCountPresent = false;
+    bool     CustodyBlockPresent = false;
     uint64_t EffectiveLifetime;
 
     if (CandidateBundle == NULL)
@@ -225,6 +226,17 @@ BPLib_Status_t BPLib_BI_ValidateBundle(BPLib_Bundle_t *CandidateBundle)
             {
                 PrevNodePresent = true;
             }
+        }
+
+        /* DIG DTN.6.06260 covers singleton types even when every
+         * block number is unique. Validate before custody admission. */
+        if (CandidateBundle->blocks.ExtBlocks[ExtBlkIdx].Header.BlockType == BPLib_BlockType_CTEB)
+        {
+            if (CustodyBlockPresent)
+            {
+                return BPLIB_BI_INVALID_BUNDLE_ERR;
+            }
+            CustodyBlockPresent = true;
         }
 
         /* Verify that no block number is duplicated */

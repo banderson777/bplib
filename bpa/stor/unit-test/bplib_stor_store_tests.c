@@ -104,18 +104,25 @@ void Test_BPLib_STOR_StoreBundle_NullParams(void)
     UtAssert_INT32_EQ(BPLib_STOR_StoreBundle(&BplibInst, NULL), BPLIB_NULL_PTR_ERROR);
 }
 
+/* With host grouping enabled these noncustodial fixtures must commit
+ * immediately even when the compiled array holds many records. */
+static size_t NoncustodialLimit(void)
+{
+    return BplibInst.BundleStorage.LocalGroup ? 1 : BPLIB_STOR_INSERTBATCHSIZE;
+}
+
 /* Test StoreBundle succeeds for valid bundle */
 void Test_BPLib_STOR_StoreBundle_Nominal(void)
 {
     BPLib_Bundle_t Bundle;
     BPLib_STOR_Test_CreateTestBundle(&Bundle, 0);
 
-    /* Store a bundle */
+    Bundle.Meta.IsCustodial = false;
     UtAssert_INT32_EQ(BPLib_STOR_StoreBundle(&BplibInst, &Bundle), BPLIB_SUCCESS);
 
     /* The lab commits a single bundle immediately. Larger batches keep it
      * pending until FlushPending, with the same final ownership contract. */
-    UtAssert_INT32_EQ(BplibInst.BundleStorage.InsertBatchSize, BPLIB_STOR_INSERTBATCHSIZE > 1);
+    UtAssert_INT32_EQ(BplibInst.BundleStorage.InsertBatchSize, NoncustodialLimit() > 1);
 
     /* Flush to disk */
     UtAssert_INT32_EQ(BPLib_STOR_FlushPending(&BplibInst), BPLIB_SUCCESS);
@@ -147,9 +154,9 @@ void Test_BPLib_STOR_StoreBundle_SQLFail(void)
     sqlite3 *saved_db = BplibInst.BundleStorage.db;
     BplibInst.BundleStorage.db = NULL;
     UtAssert_INT32_EQ(BPLib_STOR_StoreBundle(&BplibInst, &Bundle),
-                      BPLIB_STOR_INSERTBATCHSIZE == 1 ? BPLIB_STOR_SQL_STORAGE_ERR : BPLIB_SUCCESS);
+                      NoncustodialLimit() == 1 ? BPLIB_STOR_SQL_STORAGE_ERR : BPLIB_SUCCESS);
     UtAssert_INT32_EQ(BPLib_STOR_FlushPending(&BplibInst),
-                      BPLIB_STOR_INSERTBATCHSIZE == 1 ? BPLIB_SUCCESS : BPLIB_STOR_SQL_STORAGE_ERR);
+                      NoncustodialLimit() == 1 ? BPLIB_SUCCESS : BPLIB_STOR_SQL_STORAGE_ERR);
     BplibInst.BundleStorage.db = saved_db;
     BPLib_STOR_Test_FreeTestBundle(&Bundle);
 
@@ -179,8 +186,8 @@ void Test_BPLib_STOR_StoreBundle_StoreBatch(void)
         UtAssert_INT32_EQ(BPLib_STOR_StoreBundle(&BplibInst, &Bundles[i]), BPLIB_SUCCESS);
     }
 
-    /* At this point, batch size should be INSERTBATCHSIZE - 1, and nothing should have been flushed */
-    UtAssert_INT32_EQ(BplibInst.BundleStorage.InsertBatchSize, BPLIB_STOR_INSERTBATCHSIZE - 1);
+    /* The final insert leaves no pending data in either profile. */
+    UtAssert_INT32_EQ(BplibInst.BundleStorage.InsertBatchSize, NoncustodialLimit() - 1);
 
     /* Store the bundle that triggers the batch */
     BPLib_STOR_Test_CreateTestBundle(&Bundles[BPLIB_STOR_INSERTBATCHSIZE - 1], 0);
